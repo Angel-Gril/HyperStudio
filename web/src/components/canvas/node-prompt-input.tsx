@@ -203,6 +203,7 @@ function PromptFooter({
           label={modelLabel}
           invalid={modelInvalid}
           className={PANEL_CHIP_CLASS}
+          side="top"
         />
 
         {toolbarExtra}
