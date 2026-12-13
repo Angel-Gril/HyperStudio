@@ -17,6 +17,7 @@ test("首轮结束后用用户当前选的模型给会话起标题：请求带�
       assert.equal(e.go.titleRequests.length, 1);
       const tr = e.go.titleRequests[0];
       assert.equal(tr.headers["x-agent-purpose"], "title");
+      assert.equal(tr.body.max_tokens, 1024);
       assert.equal(
         decodeRunContext(String(tr.headers["x-agent-context"])).run_id,
         run.id,
@@ -78,6 +79,22 @@ test("还没命名成功之前，标题是首条消息的草稿，@ 引用的语
         [{ title: "帮我把@剧本拆成分镜" }],
         "只有草稿那一条",
       );
+    },
+    WITH_TITLE,
+  ));
+
+test("标题被 thinking 占满输出上限时保留草稿标题", () =>
+  withEngine(
+    {
+      turns: [{ text: "好" }],
+      title: { thinking: "想了很久", finishReason: "length" },
+    },
+    async (e) => {
+      await e.start({ message: MENTION });
+      await e.engine.idle();
+      const sess = e.store.getSession("1", e.sessionId);
+      assert.equal(sess.title, "帮我把@剧本拆成分镜");
+      assert.equal(sess.titleSource, "draft");
     },
     WITH_TITLE,
   ));
