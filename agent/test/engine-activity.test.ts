@@ -40,6 +40,7 @@ test("一段有两个以上工具调用：这一段结束后用当前会话模�
       assert.equal(e.go.activityRequests.length, 1);
       const req = e.go.activityRequests[0];
       assert.equal(req.headers["x-agent-purpose"], "activity");
+      assert.equal(req.body.max_tokens, 256);
       assert.equal(
         decodeRunContext(String(req.headers["x-agent-context"])).run_id,
         run.id,
@@ -137,6 +138,21 @@ test("说明请求失败：不重试、不发事件，运行照常成功", () =>
 test("模型回的是空话：视为失败，不发事件", () =>
   withEngine(
     { turns: twoTools, tools: twoToolReplies, activity: "「」。" },
+    async (e) => {
+      await e.start();
+      await e.engine.idle();
+      assert.deepEqual(e.persisted("activity.summarized"), []);
+    },
+    ON,
+  ));
+
+test("活动说明被 thinking 占满输出上限时不发截断说明", () =>
+  withEngine(
+    {
+      turns: twoTools,
+      tools: twoToolReplies,
+      activity: { thinking: "想了很久", finishReason: "length" },
+    },
     async (e) => {
       await e.start();
       await e.engine.idle();

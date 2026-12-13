@@ -23,6 +23,14 @@ export interface Turn {
   error?: { status: number; message: string; type?: string; errorCode?: number };
 }
 
+interface SideCallResponse {
+  text?: string;
+  thinking?: string;
+  finishReason?: string;
+}
+
+type SideCallResult = string | SideCallResponse | { error: { status: number; message: string } };
+
 export interface GoSeen {
   method: string;
   path: string;
@@ -70,23 +78,14 @@ export interface FakeGoOptions {
     | "down"
     | Promise<Record<string, unknown> | "down">;
   /** 摘要请求（X-Agent-Purpose: summary）的回答；函数形式可以按请求变化或出错。不消耗 turns */
-  summary?:
-    | string
-    | ((body: any, n: number) => string | { error: { status: number; message: string } });
+  summary?: string | SideCallResponse | ((body: any, n: number) => SideCallResult);
   /** 会话命名请求（X-Agent-Purpose: title）的回答；函数形式可以按请求变化或出错，也可以先等一会儿再回。不消耗 turns */
   title?:
     | string
-    | ((
-        body: any,
-        n: number,
-      ) =>
-        | string
-        | { error: { status: number; message: string } }
-        | Promise<string | { error: { status: number; message: string } }>);
+    | SideCallResponse
+    | ((body: any, n: number) => SideCallResult | Promise<SideCallResult>);
   /** 活动摘要请求（X-Agent-Purpose: activity）的回答；函数形式可以按请求变化或出错。不消耗 turns */
-  activity?:
-    | string
-    | ((body: any, n: number) => string | { error: { status: number; message: string } });
+  activity?: string | SideCallResponse | ((body: any, n: number) => SideCallResult);
   /** 会话侧：模型清单、画布归属、消息引用、撤销 */
   models?: unknown[];
   checkCanvas?: (body: any) => { error: { status: number; code: number; msg: string } } | void;
@@ -353,22 +352,27 @@ export async function fakeGo(opts: FakeGoOptions) {
   function sideCall(
     res: ServerResponse,
     purpose: "summary" | "title" | "activity",
-    r: string | { error: { status: number; message: string } },
+    r: SideCallResult,
   ) {
-    if (typeof r !== "string") {
+    if (typeof r === "object" && "error" in r) {
       res.writeHead(r.error.status, { "content-type": "application/json" });
       return void res.end(
         JSON.stringify({ error: { message: r.error.message, type: "upstream_error" } }),
       );
     }
+    const text = typeof r === "string" ? r : (r.text ?? "");
+    const thinking = typeof r === "string" ? "" : (r.thinking ?? "");
+    const finishReason = typeof r === "string" ? "stop" : (r.finishReason ?? "stop");
     calls++;
     const callId = nextCallId++;
     callLog.push({ callId: String(callId), purpose });
     res.writeHead(200, { "content-type": "text/event-stream", "x-agent-call-id": String(callId) });
     const chunk = (delta: object, finish: string | null = null) =>
       `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
-    res.write(chunk({ role: "assistant", content: r }));
-    res.write(chunk({}, "stop"));
+    res.write(chunk({ role: "assistant", content: "" }));
+    if (thinking) res.write(chunk({ reasoning_content: thinking }));
+    if (text) res.write(chunk({ content: text }));
+    res.write(chunk({}, finishReason));
     res.write(
       `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 500, completion_tokens: 80, total_tokens: 580 } })}\n\n`,
     );
