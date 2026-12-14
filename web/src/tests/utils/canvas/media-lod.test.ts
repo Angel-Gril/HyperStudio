@@ -6,6 +6,8 @@ import {
   createVideoSlotPool,
   formatMediaDuration,
   nextLowDetail,
+  posterRetryDelay,
+  posterRetryUrl,
   variantUrl,
 } from "@/utils/canvas/media-lod";
 
@@ -156,5 +158,32 @@ describe("formatMediaDuration", () => {
     expect(formatMediaDuration(undefined)).toBeNull();
     expect(formatMediaDuration(0)).toBeNull();
     expect(formatMediaDuration(Number.NaN)).toBeNull();
+  });
+});
+
+describe("posterRetryDelay：封面还没生成好时的重试间隔", () => {
+  test("前几次间隔逐步拉长，用完后返回 null 不再重试", () => {
+    const delays: number[] = [];
+    for (let attempt = 0; ; attempt++) {
+      const delay = posterRetryDelay(attempt);
+      if (delay === null) break;
+      delays.push(delay);
+    }
+    expect(delays.length).toBeGreaterThanOrEqual(3);
+    expect(delays[0]).toBeLessThanOrEqual(3000);
+    expect(delays).toEqual([...delays].sort((a, b) => a - b));
+    // 总等待不超过一分钟：后端预生成通常几秒内完成，没有封面的老视频不该长期打请求
+    expect(delays.reduce((sum, ms) => sum + ms, 0)).toBeLessThanOrEqual(60_000);
+  });
+});
+
+describe("posterRetryUrl：重试时换一个地址绕开浏览器对失败请求的缓存", () => {
+  test("首次请求地址不变", () => {
+    expect(posterRetryUrl("/files/x.mp4?v=poster", 0)).toBe("/files/x.mp4?v=poster");
+  });
+
+  test("重试追加 retry 序号，保留原有参数和 hash", () => {
+    expect(posterRetryUrl("/files/x.mp4?v=poster", 2)).toBe("/files/x.mp4?v=poster&retry=2");
+    expect(posterRetryUrl("/files/x.mp4?v=poster#a", 1)).toBe("/files/x.mp4?v=poster&retry=1#a");
   });
 });

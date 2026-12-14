@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 
 import { DURATION, EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { variantUrl } from "@/utils/canvas/media-lod";
+import { posterRetryDelay, posterRetryUrl, variantUrl } from "@/utils/canvas/media-lod";
 import { isMediaPending, type MediaLoadState } from "@/utils/canvas/media-pending";
 
 import { useLowDetail, useNodeSelected } from "./hooks/use-low-detail";
@@ -168,24 +168,40 @@ export function VideoPoster({ src, ...rest }: VideoPosterProps) {
 function VideoPosterInner({ src, className, iconClassName, onSettledChange }: VideoPosterProps) {
   const poster = variantUrl(src, "poster");
   const [state, setState] = useState<MediaLoadState>("pending");
+  const [attempt, setAttempt] = useState(0);
 
+  // 封面由后端在素材入库后异步生成：刚上传的视频第一次请求会 404。
+  // 失败后按退避间隔再试几次，期间一直显示占位；重试用完才算最终没有封面。
+  useEffect(() => {
+    if (state !== "failed") return;
+    const delay = posterRetryDelay(attempt);
+    if (delay === null) return;
+    const timer = setTimeout(() => {
+      setAttempt((n) => n + 1);
+      setState("pending");
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [state, attempt]);
+
+  const retrying = attempt > 0;
+  const placeholder = (
+    <span className="text-muted-foreground/45 grid size-full place-items-center">
+      <VideoPlaceholderIcon className={cn("size-1/3 max-w-10", iconClassName)} />
+    </span>
+  );
   const noPoster = !poster.hasVariant || state === "failed";
-  const settled = noPoster || state === "loaded";
+  // 重试中的等待也算“尘埃落定”：占位已经在显示，播放按钮和时长角标不必等封面
+  const settled = noPoster || retrying || state === "loaded";
   useEffect(() => {
     onSettledChange?.(settled);
   }, [settled, onSettledChange]);
 
-  if (noPoster) {
-    return (
-      <span className="text-muted-foreground/45 grid size-full place-items-center">
-        <VideoPlaceholderIcon className={cn("size-1/3 max-w-10", iconClassName)} />
-      </span>
-    );
-  }
+  if (noPoster) return placeholder;
   return (
     <div className="relative size-full">
+      {retrying && state !== "loaded" && <div className="absolute inset-0">{placeholder}</div>}
       <motion.img
-        src={poster.url}
+        src={posterRetryUrl(poster.url, attempt)}
         alt=""
         loading="lazy"
         decoding="async"
@@ -200,7 +216,7 @@ function VideoPosterInner({ src, className, iconClassName, onSettledChange }: Vi
         }}
         className={cn("size-full object-cover", className)}
       />
-      <MediaSkeleton pending={isMediaPending([state])} />
+      <MediaSkeleton pending={!retrying && isMediaPending([state])} />
     </div>
   );
 }

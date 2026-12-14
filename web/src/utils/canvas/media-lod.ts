@@ -41,6 +41,32 @@ export function variantUrl(src: string, variant: MediaVariant): VariantUrl {
   return { url: `${path}?${kept.join("&")}${hash}`, hasVariant: true };
 }
 
+/** 封面重试的间隔（毫秒）：后端在素材入库后异步生成封面，刚上传完的视频第一次请求会拿到 404 */
+const POSTER_RETRY_DELAYS = [2000, 4000, 8000, 16000, 25000];
+
+/**
+ * 封面请求失败后，第 attempt 次重试要等多久。
+ * @param attempt 已经重试过的次数，从 0 开始
+ * @returns 等待毫秒数；重试用完返回 null，之后一直显示占位
+ */
+export function posterRetryDelay(attempt: number): number | null {
+  return POSTER_RETRY_DELAYS[attempt] ?? null;
+}
+
+/**
+ * 重试封面时追加 `retry=<次数>`：换一个地址，避免浏览器复用上一次失败的响应。
+ * @param url 封面地址（已带 v=poster）
+ * @param attempt 第几次重试，0 表示首次请求，原样返回
+ * @returns 带重试序号的地址，保留原有参数和 hash
+ */
+export function posterRetryUrl(url: string, attempt: number): string {
+  if (attempt <= 0) return url;
+  const hashAt = url.indexOf("#");
+  const hash = hashAt >= 0 ? url.slice(hashAt) : "";
+  const rest = hashAt >= 0 ? url.slice(0, hashAt) : url;
+  return `${rest}${rest.includes("?") ? "&" : "?"}retry=${attempt}${hash}`;
+}
+
 /** 缩放低于它（降级）才切到缩略图 */
 export const LOD_DOWN_ZOOM = 0.55;
 /** 缩放回到它以上（升级）才切回原图；和降级阈值之间是滞回带，防止在 0.6 附近来回抖动 */
