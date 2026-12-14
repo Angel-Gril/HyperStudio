@@ -2,7 +2,10 @@ package service_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"video-canvas/internal/config"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
+	"video-canvas/internal/repository"
 	"video-canvas/internal/storage"
 )
 
@@ -21,6 +25,94 @@ type fakeVariantResolver struct {
 	gotStore uint64
 	gotKey   string
 	calls    int
+}
+
+// fakeVariantScheduler 实现 AssetVariantScheduler：ready 里登记的“素材 id/变体”视为已预生成。
+type fakeVariantScheduler struct {
+	ready map[string]string
+	// awaited 登记“等一会儿就会就绪”的变体；awaitCalls 记录 AwaitKey 被调用的变体
+	awaited    map[string]string
+	awaitCalls *[]string
+}
+
+func (fakeVariantScheduler) Schedule(context.Context, *model.Asset) error { return nil }
+
+func (f fakeVariantScheduler) AwaitKey(_ context.Context, assetID uint64, variant string) (string, bool) {
+	if f.awaitCalls != nil {
+		*f.awaitCalls = append(*f.awaitCalls, variant)
+	}
+	key, ok := f.awaited[fmt.Sprintf("%d/%s", assetID, variant)]
+	return key, ok
+}
+
+func (f fakeVariantScheduler) ReadyKey(_ context.Context, assetID uint64, variant string) (string, bool) {
+	key, ok := f.ready[fmt.Sprintf("%d/%s", assetID, variant)]
+	return key, ok
+}
+
+type fakeAssetVariantRepo struct {
+	row            *model.AssetVariant
+	nextID         uint64
+	ready          bool
+	readyAfterGets int // 大于 0：第 N 次 Get 时记录转为 ready，模拟 worker 在等待期间完成
+	gets           int
+	readyKey       string
+	failCount      int
+	lastErr        string
+}
+
+func (f *fakeAssetVariantRepo) CreatePending(_ context.Context, v *model.AssetVariant, enqueue repository.AssetVariantEnqueuer) error {
+	if f.row == nil {
+		f.nextID++
+		v.ID = f.nextID
+		cp := *v
+		f.row = &cp
+	} else {
+		*v = *f.row
+	}
+	if v.Status == model.AssetVariantPending || v.Status == model.AssetVariantFailed {
+		return enqueue.EnqueueAssetVariantTx(context.Background(), nil, v.ID)
+	}
+	return nil
+}
+func (f *fakeAssetVariantRepo) Get(_ context.Context, _ uint64, _ string, out *model.AssetVariant) error {
+	if f.row == nil {
+		return repository.ErrNotFound
+	}
+	f.gets++
+	if f.readyAfterGets > 0 && f.gets >= f.readyAfterGets {
+		f.row.Status, f.row.StorageKey = model.AssetVariantReady, "_variants/v1/late.jpg"
+	}
+	*out = *f.row
+	return nil
+}
+func (f *fakeAssetVariantRepo) GetByID(context.Context, uint64) (*model.AssetVariant, error) {
+	return f.row, nil
+}
+func (f *fakeAssetVariantRepo) MarkRunning(context.Context, uint64) (*model.AssetVariant, error) {
+	if f.row.Status == model.AssetVariantPending || f.row.Status == model.AssetVariantFailed {
+		f.row.Status = model.AssetVariantRunning
+	}
+	return f.row, nil
+}
+func (f *fakeAssetVariantRepo) MarkReady(_ context.Context, _ uint64, _ uint64, key string) error {
+	f.ready, f.readyKey = true, key
+	f.row.Status, f.row.StorageKey = model.AssetVariantReady, key
+	return nil
+}
+func (f *fakeAssetVariantRepo) MarkFailed(_ context.Context, _ uint64, message string, _ time.Time) error {
+	f.failCount++
+	f.lastErr = message
+	f.row.Status = model.AssetVariantFailed
+	return nil
+}
+func (f *fakeAssetVariantRepo) DeleteByAsset(context.Context, uint64) error { return nil }
+
+type fakeVariantEnqueuer struct{ ids []uint64 }
+
+func (f *fakeVariantEnqueuer) EnqueueAssetVariantTx(_ context.Context, _ *sql.Tx, id uint64) error {
+	f.ids = append(f.ids, id)
+	return nil
 }
 
 func (f *fakeVariantResolver) Resolve(_ context.Context, storageID uint64, _ *storage.Handle, key, variant string) (VariantTarget, bool, error) {
@@ -118,6 +210,62 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		}
 	})
 
+	t.Run("预生成已完成：按变体记录直接指向派生对象，不探测存储", func(t *testing.T) {
+		svc, store := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
+		const derived = "_variants/v1/abc.jpg"
+		svc.SetVariantScheduler(fakeVariantScheduler{ready: map[string]string{"5/thumb": derived}})
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		if err != nil || !strings.Contains(tgt.RedirectURL, derived) {
+			t.Fatalf("应返回派生对象地址：%+v err=%v", tgt, err)
+		}
+		if store.openCalls != 0 || store.urlCalls != 1 {
+			t.Fatalf("不应 Open 存储、只给派生对象签一次名：open=%d url=%d", store.openCalls, store.urlCalls)
+		}
+	})
+
+	t.Run("预生成未完成：图片回原图，视频 404", func(t *testing.T) {
+		svc, store := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
+		svc.SetVariantScheduler(fakeVariantScheduler{})
+		tgt, err := svc.ResolveVariant(ctx, key, "thumb")
+		if err != nil || !strings.Contains(tgt.RedirectURL, key) || store.openCalls != 0 {
+			t.Fatalf("图片应回原图：%+v err=%v open=%d", tgt, err, store.openCalls)
+		}
+		vsvc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
+		vsvc.SetVariantScheduler(fakeVariantScheduler{})
+		if _, err := vsvc.ResolveVariant(ctx, key, "poster"); !errors.Is(err, errcode.ErrAssetNotFound) {
+			t.Fatalf("视频应 404：%v", err)
+		}
+	})
+
+	t.Run("封面还在生成：等它就绪后直接指向派生对象；缩略图不等，直接回原图", func(t *testing.T) {
+		var calls []string
+		sched := fakeVariantScheduler{awaited: map[string]string{"5/poster": "_variants/v1/p.jpg"}, awaitCalls: &calls}
+		vsvc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
+		vsvc.SetVariantScheduler(sched)
+		tgt, err := vsvc.ResolveVariant(ctx, key, "poster")
+		if err != nil || !strings.Contains(tgt.RedirectURL, "_variants/v1/p.jpg") {
+			t.Fatalf("应等到封面就绪：%+v err=%v", tgt, err)
+		}
+		isvc, _ := newSvc("image", &fakeVariantResolver{targets: map[string]VariantTarget{}})
+		isvc.SetVariantScheduler(sched)
+		if _, err := isvc.ResolveVariant(ctx, key, "thumb"); err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 1 || calls[0] != "poster" {
+			t.Fatalf("只有封面才等待：%v", calls)
+		}
+	})
+
+	t.Run("有处理服务时不等待", func(t *testing.T) {
+		var calls []string
+		res := &fakeVariantResolver{targets: map[string]VariantTarget{"poster": {URL: "https://cdn/p"}}}
+		vsvc, _ := newSvc("video", res)
+		vsvc.SetVariantScheduler(fakeVariantScheduler{awaitCalls: &calls})
+		if tgt, err := vsvc.ResolveVariant(ctx, key, "poster"); err != nil || tgt.RedirectURL != "https://cdn/p" || len(calls) != 0 {
+			t.Fatalf("tgt=%+v err=%v calls=%v", tgt, err, calls)
+		}
+	})
+
 	t.Run("封面没有处理服务：404，不回退到几十 MB 的原视频", func(t *testing.T) {
 		svc, _ := newSvc("video", &fakeVariantResolver{targets: map[string]VariantTarget{}})
 		_, err := svc.ResolveVariant(ctx, key, "poster")
@@ -170,6 +318,137 @@ func TestAssetService_ResolveVariant(t *testing.T) {
 		_, err := svc.ResolveVariant(ctx, key, "thumb")
 		if got := assetErrCode(t, err); got != errcode.ErrStorageUnavailable.Code {
 			t.Fatalf("实际 %d", got)
+		}
+	})
+}
+
+func TestAssetVariantService_Schedule(t *testing.T) {
+	assets := newFakeAssetRepo()
+	assets.rows[5] = &model.Asset{ID: 5, Kind: "video", StorageID: 2, StorageKey: "g1/video.mp4"}
+	variants := &fakeAssetVariantRepo{}
+	enqueuer := &fakeVariantEnqueuer{}
+	store := newFakeAssetStore()
+	service := NewAssetVariantService(variants, assets, newFakeRegistry(2, objectHandle(2, store, time.Hour)), nil)
+	service.SetEnqueuer(enqueuer)
+	if err := service.Schedule(context.Background(), assets.rows[5]); err != nil {
+		t.Fatal(err)
+	}
+	if variants.row == nil || variants.row.Variant != model.AssetVariantPoster || variants.row.Status != model.AssetVariantPending {
+		t.Fatalf("变体记录不对：%+v", variants.row)
+	}
+	if len(enqueuer.ids) != 1 || enqueuer.ids[0] != variants.row.ID {
+		t.Fatalf("未按变体记录入队：%v", enqueuer.ids)
+	}
+}
+
+func TestAssetVariantService_ScheduleSkips(t *testing.T) {
+	ctx := context.Background()
+	newEnv := func(res AssetVariantProcessor) (*AssetVariantService, *fakeAssetVariantRepo, *fakeVariantEnqueuer) {
+		variants, enqueuer := &fakeAssetVariantRepo{}, &fakeVariantEnqueuer{}
+		svc := NewAssetVariantService(variants, newFakeAssetRepo(), newFakeRegistry(2, objectHandle(2, newFakeAssetStore(), time.Hour)), nil)
+		svc.SetEnqueuer(enqueuer)
+		if res != nil {
+			svc.SetProcessor(res)
+		}
+		return svc, variants, enqueuer
+	}
+
+	t.Run("已发布图片处理服务命中：只记 not_needed，不入队", func(t *testing.T) {
+		svc, variants, enqueuer := newEnv(&fakeVariantResolver{targets: map[string]VariantTarget{"thumb": {URL: "https://cdn/x"}}})
+		if err := svc.Schedule(ctx, &model.Asset{ID: 7, Kind: "image", StorageID: 2, StorageKey: "k"}); err != nil {
+			t.Fatal(err)
+		}
+		if variants.row == nil || variants.row.Status != model.AssetVariantNotNeeded || len(enqueuer.ids) != 0 {
+			t.Fatalf("row=%+v queued=%v", variants.row, enqueuer.ids)
+		}
+	})
+
+	t.Run("处理服务解析出错：按没有服务处理，仍入队", func(t *testing.T) {
+		svc, variants, enqueuer := newEnv(&fakeVariantResolver{err: errors.New("boom")})
+		if err := svc.Schedule(ctx, &model.Asset{ID: 7, Kind: "image", StorageID: 2, StorageKey: "k"}); err != nil {
+			t.Fatal(err)
+		}
+		if variants.row.Status != model.AssetVariantPending || len(enqueuer.ids) != 1 {
+			t.Fatalf("row=%+v queued=%v", variants.row, enqueuer.ids)
+		}
+	})
+
+	t.Run("音频等非图片视频素材：什么都不做", func(t *testing.T) {
+		svc, variants, enqueuer := newEnv(nil)
+		if err := svc.Schedule(ctx, &model.Asset{ID: 7, Kind: "audio", StorageID: 2, StorageKey: "k"}); err != nil {
+			t.Fatal(err)
+		}
+		if variants.row != nil || len(enqueuer.ids) != 0 {
+			t.Fatalf("row=%+v queued=%v", variants.row, enqueuer.ids)
+		}
+	})
+}
+
+func TestAssetVariantService_AwaitKey(t *testing.T) {
+	newSvc := func(row *model.AssetVariant, readyAfter int) (*AssetVariantService, *fakeAssetVariantRepo) {
+		variants := &fakeAssetVariantRepo{row: row, readyAfterGets: readyAfter}
+		svc := NewAssetVariantService(variants, newFakeAssetRepo(), newFakeRegistry(2, objectHandle(2, newFakeAssetStore(), time.Hour)), nil)
+		svc.SetAwait(300*time.Millisecond, 10*time.Millisecond)
+		return svc, variants
+	}
+	row := func(status string) *model.AssetVariant {
+		return &model.AssetVariant{ID: 1, AssetID: 5, Variant: "poster", Status: status, StorageKey: "_variants/v1/x.jpg"}
+	}
+
+	t.Run("已就绪：立刻返回，不等待", func(t *testing.T) {
+		svc, repo := newSvc(row(model.AssetVariantReady), 0)
+		if key, ok := svc.AwaitKey(context.Background(), 5, "poster"); !ok || key != "_variants/v1/x.jpg" || repo.gets != 1 {
+			t.Fatalf("key=%q ok=%v gets=%d", key, ok, repo.gets)
+		}
+	})
+
+	t.Run("生成中：等到 worker 完成后返回派生 key", func(t *testing.T) {
+		svc, repo := newSvc(row(model.AssetVariantPending), 4)
+		start := time.Now()
+		key, ok := svc.AwaitKey(context.Background(), 5, "poster")
+		if !ok || key != "_variants/v1/late.jpg" || repo.gets < 4 {
+			t.Fatalf("key=%q ok=%v gets=%d", key, ok, repo.gets)
+		}
+		if time.Since(start) > 250*time.Millisecond {
+			t.Errorf("就绪后应马上返回，实际等了 %v", time.Since(start))
+		}
+	})
+
+	t.Run("运行中同样要等", func(t *testing.T) {
+		svc, _ := newSvc(row(model.AssetVariantRunning), 2)
+		if _, ok := svc.AwaitKey(context.Background(), 5, "poster"); !ok {
+			t.Fatal("running 状态应继续等待")
+		}
+	})
+
+	t.Run("没有记录 / 已失败 / 不需要生成：立刻放弃，不占着请求", func(t *testing.T) {
+		for name, r := range map[string]*model.AssetVariant{"没有记录": nil, "失败": row(model.AssetVariantFailed), "不需要": row(model.AssetVariantNotNeeded)} {
+			svc, repo := newSvc(r, 0)
+			start := time.Now()
+			if _, ok := svc.AwaitKey(context.Background(), 5, "poster"); ok || time.Since(start) > 100*time.Millisecond || repo.gets > 1 {
+				t.Errorf("%s：应立刻返回 false（耗时 %v，查询 %d 次）", name, time.Since(start), repo.gets)
+			}
+		}
+	})
+
+	t.Run("一直没生成好：到上限就放弃", func(t *testing.T) {
+		svc, _ := newSvc(row(model.AssetVariantPending), 0)
+		start := time.Now()
+		if _, ok := svc.AwaitKey(context.Background(), 5, "poster"); ok {
+			t.Fatal("不应返回就绪")
+		}
+		if d := time.Since(start); d < 250*time.Millisecond || d > time.Second {
+			t.Errorf("应等到约 300ms 上限，实际 %v", d)
+		}
+	})
+
+	t.Run("浏览器取消请求：马上停止等待", func(t *testing.T) {
+		svc, _ := newSvc(row(model.AssetVariantPending), 0)
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(30*time.Millisecond, cancel)
+		start := time.Now()
+		if _, ok := svc.AwaitKey(ctx, 5, "poster"); ok || time.Since(start) > 200*time.Millisecond {
+			t.Fatalf("取消后应尽快返回 false，耗时 %v", time.Since(start))
 		}
 	})
 }

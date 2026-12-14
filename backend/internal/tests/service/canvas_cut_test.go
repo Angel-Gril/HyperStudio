@@ -78,6 +78,8 @@ type cutMediaStore struct {
 	audio string
 	probe string
 	row   *model.Asset
+
+	scheduled []*model.Asset // 登记成片后被安排预生成封面的素材
 }
 
 func (s *cutMediaStore) Get(_ context.Context, user, id uint64) (*model.Asset, error) {
@@ -109,6 +111,9 @@ func (s *cutMediaStore) PrepareDramaVideo(ctx context.Context, user uint64, path
 }
 func (s *cutMediaStore) DiscardCopies(context.Context, []*model.Asset)    {}
 func (s *cutMediaStore) Create(_ context.Context, row *model.Asset) error { s.row = row; return nil }
+func (s *cutMediaStore) ScheduleVariants(_ context.Context, asset *model.Asset) {
+	s.scheduled = append(s.scheduled, asset)
+}
 
 func TestCanvasCutExportRendersAudioOnly(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
@@ -133,5 +138,8 @@ func TestCanvasCutExportRendersAudioOnly(t *testing.T) {
 	id, err := svc.RenderCutExport(t.Context(), 1, tracks)
 	if err != nil || id != "99" || store.row == nil {
 		t.Fatalf("合成失败: id=%s, err=%v", id, err)
+	}
+	if len(store.scheduled) != 1 || store.scheduled[0] != store.row {
+		t.Fatalf("成片登记后应安排封面预生成：%v", store.scheduled)
 	}
 }

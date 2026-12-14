@@ -170,7 +170,13 @@ func (l *LocalStorage) Delete(ctx context.Context, key string) error {
 // key 校验失败或文件不存在统一 404；对象内容不可变，所以设置长缓存。
 func FileServer(l *LocalStorage) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		key := strings.TrimPrefix(c.Param("filepath"), "/")
+		ServeFile(l, strings.TrimPrefix(c.Param("filepath"), "/"))(c)
+	}
+}
+
+// ServeFile 直接提供本地存储中的指定 key，供稳定 URL 映射到派生对象时复用。
+func ServeFile(l *LocalStorage, key string) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		f, info, err := l.openFile(key)
 		if err != nil {
 			c.AbortWithStatus(http.StatusNotFound)

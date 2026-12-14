@@ -27,6 +27,7 @@ import type { NodeModelOption } from "./node-prompt-input";
  * @param placeholder 还没有模型时按钮上的字
  * @param disabled 不能换模型（比如正在生成）
  * @param className 按钮样式（生成面板传 PANEL_CHIP_CLASS）
+ * @param side 菜单相对按钮的方向。弹层方向固定不翻面，按钮贴着屏幕底部时（生成面板）要传 "top"
  */
 export function ModelMenu({
   models,
@@ -37,6 +38,7 @@ export function ModelMenu({
   placeholder = "加载模型…",
   disabled,
   className,
+  side = "bottom",
 }: {
   models: readonly NodeModelOption[];
   model: NodeModelOption | undefined;
@@ -46,6 +48,7 @@ export function ModelMenu({
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  side?: "top" | "bottom";
 }) {
   return (
     <DropdownMenu modal={false}>
@@ -61,7 +64,12 @@ export function ModelMenu({
         <span className="min-w-0 truncate">{label ?? model?.label ?? placeholder}</span>
         <ChevronDown className="opacity-50" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="max-h-80 w-72 overflow-y-auto" align="start" sideOffset={8}>
+      <DropdownMenuContent
+        className="max-h-80 w-72 overflow-y-auto"
+        side={side}
+        align="start"
+        sideOffset={8}
+      >
         <DropdownMenuGroup>
           {/* GroupLabel 必须待在 Group 里，否则 Base UI 会抛 MenuGroupContext 缺失 */}
           <DropdownMenuLabel>选择模型</DropdownMenuLabel>

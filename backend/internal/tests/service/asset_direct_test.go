@@ -446,3 +446,59 @@ func TestAssetService_CleanupUploads(t *testing.T) {
 		t.Error("已登记的素材不能受影响")
 	}
 }
+
+// recordingScheduler 实现 AssetVariantScheduler：记录被调度的素材，可注入调度失败。
+type recordingScheduler struct {
+	fakeVariantScheduler
+	got []*model.Asset
+	err error
+}
+
+func (r *recordingScheduler) Schedule(_ context.Context, a *model.Asset) error {
+	cp := *a
+	r.got = append(r.got, &cp)
+	return r.err
+}
+
+func TestAssetService_CompleteUpload_SchedulesVariant(t *testing.T) {
+	ctx := context.Background()
+	png := assetTestPNG(t, 30, 20)
+
+	t.Run("登记成功后调度缩略图预生成，素材已有 id 和存储位置", func(t *testing.T) {
+		e := newDirectEnv(t, storage.DirectPostPolicy)
+		sched := &recordingScheduler{}
+		e.svc.SetVariantScheduler(sched)
+		v, err := e.svc.CompleteUpload(ctx, 7, uploadedIntent(t, e, png))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sched.got) != 1 || sched.got[0].ID != v.ID || sched.got[0].Kind != "image" || sched.got[0].StorageID != 2 || sched.got[0].StorageKey != e.repo.rows[v.ID].StorageKey {
+			t.Fatalf("应带着已登记的素材调度一次：%+v", sched.got)
+		}
+	})
+
+	t.Run("调度失败不影响上传成功", func(t *testing.T) {
+		e := newDirectEnv(t, storage.DirectPostPolicy)
+		e.svc.SetVariantScheduler(&recordingScheduler{err: errors.New("queue down")})
+		v, err := e.svc.CompleteUpload(ctx, 7, uploadedIntent(t, e, png))
+		if err != nil || e.repo.rows[v.ID] == nil {
+			t.Fatalf("素材应已登记：%+v err=%v", v, err)
+		}
+	})
+
+	t.Run("重复提交幂等：不重复调度", func(t *testing.T) {
+		e := newDirectEnv(t, storage.DirectPostPolicy)
+		sched := &recordingScheduler{}
+		e.svc.SetVariantScheduler(sched)
+		id := uploadedIntent(t, e, png)
+		if _, err := e.svc.CompleteUpload(ctx, 7, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.CompleteUpload(ctx, 7, id); err != nil {
+			t.Fatal(err)
+		}
+		if len(sched.got) != 1 {
+			t.Fatalf("同一素材只应调度一次：%d", len(sched.got))
+		}
+	})
+}
