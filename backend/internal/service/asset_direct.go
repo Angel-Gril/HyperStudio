@@ -208,7 +208,10 @@ func (s *AssetService) CompleteUpload(ctx context.Context, userID, intentID uint
 		return nil, fmt.Errorf("保存素材记录失败: %w", err)
 	}
 
-	// 8. 标记意图完成。失败不影响结果（素材已登记，重复提交会走第 2 步的幂等分支）
+	// 8. 素材已登记：安排缩略图 / 封面的异步预生成（失败只记日志，不影响登记结果）
+	s.ScheduleVariants(ctx, asset)
+
+	// 9. 标记意图完成。失败不影响结果（素材已登记，重复提交会走第 2 步的幂等分支）
 	if err := s.intents.Complete(ctx, in.ID, s.now()); err != nil && !errors.Is(err, repository.ErrNotFound) {
 		logger.Warn("标记上传意图完成失败", zap.Uint64("intent_id", in.ID), zap.Error(err))
 	}

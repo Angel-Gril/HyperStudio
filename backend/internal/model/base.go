@@ -30,6 +30,7 @@ func All() []any {
 		&UserCredit{},
 		&CreditLedger{},
 		&Asset{},
+		&AssetVariant{},
 		&StorageConfig{},
 		&AssetUploadIntent{},
 		&AIPlugin{},

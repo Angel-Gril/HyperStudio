@@ -57,7 +57,7 @@ func queueDB(t *testing.T) *gorm.DB {
 		}
 	})
 	if err := db.AutoMigrate(&model.GenerationTask{}, &model.GenerationTaskEvent{}, &model.UserCredit{}, &model.CreditLedger{},
-		&model.AIChannel{}, &model.User{}, &model.WorkerInstance{}, &model.StepTrial{}); err != nil {
+		&model.AIChannel{}, &model.User{}, &model.WorkerInstance{}, &model.StepTrial{}, &model.AssetVariant{}); err != nil {
 		t.Fatalf("迁移业务表失败：%v", err)
 	}
 	if err := queue.Migrate(context.Background(), sqlDB, ""); err != nil {
@@ -225,6 +225,7 @@ type rigOpts struct {
 	agentNotify bool                        // 终态事务里是否入队门铃（Agent 已启用）
 	stepTrial   queue.StepTrialHandler      // 非空时注册环节试跑 worker
 	marketing   queue.MarketingHandler      // 非空时注册营销写脚本 worker
+	variants    queue.AssetVariantHandler   // 非空时注册素材变体预生成 worker
 	wrapRepo    func(queue.Repo) queue.Repo // 非空时包一层运行时用的数据访问（模拟数据库时序）
 }
 
@@ -249,9 +250,10 @@ func newRig(t *testing.T, db *gorm.DB, o rigOpts) *rig {
 	rt, err := queue.New(queue.Config{
 		DB: sqlDB, Store: &dbStore{repo: repo, userLimit: o.userLimit}, Handler: h, Settings: settings, Repo: rtRepo,
 		Enabled: true, HardCap: 16,
-		StepTrial: o.stepTrial,
-		Marketing: o.marketing,
-		Notifier:  o.notifier, AgentNotify: o.agentNotify, NotifyBackoff: 200 * time.Millisecond,
+		StepTrial:     o.stepTrial,
+		Marketing:     o.marketing,
+		AssetVariants: o.variants,
+		Notifier:      o.notifier, AgentNotify: o.agentNotify, NotifyBackoff: 200 * time.Millisecond,
 		Version: "test", Hostname: "testhost", StopTimeout: 5 * time.Second,
 		HeartbeatEvery: 200 * time.Millisecond, SweepEvery: 300 * time.Millisecond, SettingsEvery: 100 * time.Millisecond,
 		FetchPollInterval: 200 * time.Millisecond,

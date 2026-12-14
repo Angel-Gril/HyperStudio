@@ -75,3 +75,57 @@ func TestAssetServiceOpenCanvasPoster(t *testing.T) {
 		})
 	}
 }
+
+func TestAssetServiceOpenCanvasPoster_LocalVariant(t *testing.T) {
+	jpegBytes := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0xff, 0xd9}
+	const derived = "_variants/v1/abc.jpg"
+	newSvc := func(user uint64, ready map[string]string, body []byte) (*service.AssetService, *fakeAssetStore) {
+		svc, repo, store := newAssetTestService(config.Storage{})
+		repo.rows[5] = &model.Asset{ID: 5, UserID: user, Kind: "video", StorageID: 1, StorageKey: "u1/video.mp4"}
+		store.objects[derived] = body
+		svc.SetVariantResolver(&fakeVariantResolver{targets: map[string]service.VariantTarget{}})
+		svc.SetVariantScheduler(fakeVariantScheduler{ready: ready})
+		return svc, store
+	}
+
+	t.Run("没有处理服务：读取预生成的首帧", func(t *testing.T) {
+		svc, _ := newSvc(1, map[string]string{"5/poster": derived}, jpegBytes)
+		file, err := svc.OpenCanvasPoster(context.Background(), 1, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Body.Close()
+		body, _ := io.ReadAll(file.Body)
+		if !bytes.Equal(body, jpegBytes) || file.Asset.MimeType != "image/jpeg" || file.Asset.ByteSize != int64(len(jpegBytes)) {
+			t.Fatalf("封面不符：%q %+v", body, file.Asset)
+		}
+	})
+
+	t.Run("还没预生成：回退占位", func(t *testing.T) {
+		svc, store := newSvc(1, nil, jpegBytes)
+		if _, err := svc.OpenCanvasPoster(context.Background(), 1, 5); !errors.Is(err, provider.ErrAssetNotFound) {
+			t.Fatalf("应回退占位：%v", err)
+		}
+		if store.openCalls != 0 {
+			t.Errorf("没有 ready 记录时不应读存储：%d", store.openCalls)
+		}
+	})
+
+	t.Run("不是素材归属人：不暴露派生对象", func(t *testing.T) {
+		svc, store := newSvc(1, map[string]string{"5/poster": derived}, jpegBytes)
+		if _, err := svc.OpenCanvasPoster(context.Background(), 2, 5); !errors.Is(err, provider.ErrAssetNotFound) || store.openCalls != 0 {
+			t.Fatalf("err=%v open=%d", err, store.openCalls)
+		}
+	})
+
+	t.Run("派生对象不是图片或已丢失：回退占位", func(t *testing.T) {
+		svc, _ := newSvc(1, map[string]string{"5/poster": derived}, []byte("not an image"))
+		if _, err := svc.OpenCanvasPoster(context.Background(), 1, 5); !errors.Is(err, provider.ErrAssetNotFound) {
+			t.Fatalf("非图片应回退占位：%v", err)
+		}
+		svc2, _ := newSvc(1, map[string]string{"5/poster": "_variants/v1/missing.jpg"}, jpegBytes)
+		if _, err := svc2.OpenCanvasPoster(context.Background(), 1, 5); !errors.Is(err, provider.ErrAssetNotFound) {
+			t.Fatalf("对象丢失应回退占位：%v", err)
+		}
+	})
+}

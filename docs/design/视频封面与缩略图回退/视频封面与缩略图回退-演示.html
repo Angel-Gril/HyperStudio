@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>视频封面与缩略图回退演示</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+    <style>
+      /* 颜色全走变量，明暗主题只换变量。仓库已有演示或前端令牌时，改用同一套。 */
+      :root {
+        --radius: 0.625rem;
+        --background: 0 0% 100%;
+        --foreground: 240 10% 3.9%;
+        --card: 0 0% 100%;
+        --muted: 240 4.8% 95.9%;
+        --muted-foreground: 240 3.8% 46.1%;
+        --primary: 240 5.9% 10%;
+        --primary-foreground: 0 0% 98%;
+        --accent: 240 4.8% 95.9%;
+        --border: 240 5.9% 90%;
+        --ok: 5 150 105;
+        --bad: 220 38 38;
+        --warn: 180 83 9;
+        --info: 2 132 199;
+        --violet: 124 58 237;
+        color-scheme: light;
+      }
+      .dark {
+        --background: 240 10% 3.9%;
+        --foreground: 0 0% 98%;
+        --card: 240 10% 5.5%;
+        --muted: 240 3.7% 15.9%;
+        --muted-foreground: 240 5% 64.9%;
+        --primary: 0 0% 98%;
+        --primary-foreground: 240 5.9% 10%;
+        --accent: 240 3.7% 15.9%;
+        --border: 240 3.7% 17%;
+        --ok: 52 211 153;
+        --bad: 248 113 113;
+        --warn: 251 191 36;
+        --info: 56 189 248;
+        --violet: 167 139 250;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        font-family: Geist, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: hsl(var(--background));
+        color: hsl(var(--foreground));
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.55;
+      }
+      code, .mono { font-family: "Geist Mono", "SF Mono", Consolas, monospace; }
+      code { font-size: 0.92em; background: hsl(var(--muted)); padding: 1px 5px; border-radius: 5px; }
+      [data-lucide] { width: 1em; height: 1em; flex: none; }
+      h1, h2, h3, h4, p { margin: 0; }
+      button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+      table { border-collapse: collapse; width: 100%; }
+      th { font-weight: 500; text-align: left; }
+      [hidden] { display: none !important; }
+      .muted { color: hsl(var(--muted-foreground)); }
+      .row { display: flex; align-items: center; gap: 8px; }
+      .wrapflex { flex-wrap: wrap; }
+      .spacer { margin-left: auto; }
+
+      /* ---- 顶栏与标签页 ---- */
+      .top {
+        position: sticky; top: 0; z-index: 30;
+        background: hsl(var(--background) / 0.92);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid hsl(var(--border));
+      }
+      .top-in { max-width: 1160px; margin: 0 auto; padding: 0 20px; display: flex; align-items: center; gap: 16px; height: 56px; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+      .logo { width: 28px; height: 28px; border-radius: 8px; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); display: grid; place-items: center; }
+      .tabs { display: flex; gap: 2px; margin-left: 8px; overflow-x: auto; }
+      .tab {
+        height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500;
+        color: hsl(var(--muted-foreground)); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+        transition: background 0.15s, color 0.15s;
+      }
+      .tab:hover { background: hsl(var(--accent)); color: hsl(var(--foreground)); }
+      .tab[aria-selected="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+      .btn { height: 32px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+      .btn:hover { background: hsl(var(--accent)); }
+      .btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+      .btn-primary:hover { background: hsl(var(--primary) / 0.9); }
+      .btn-outline { border: 1px solid hsl(var(--border)); }
+      .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+      .switch { width: 34px; height: 20px; border-radius: 999px; background: hsl(var(--border)); position: relative; transition: background 0.15s; }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+      .switch[aria-checked="true"] { background: rgb(var(--violet)); }
+      .switch[aria-checked="true"]::after { transform: translateX(14px); }
+
+      /* ---- 页面内容 ---- */
+      .wrap { max-width: 1160px; margin: 0 auto; padding: 32px 20px 80px; }
+      .h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+      .lead { margin-top: 10px; max-width: 820px; font-size: 15px; color: hsl(var(--muted-foreground)); }
+      .lead b { color: hsl(var(--foreground)); }
+      .sec { margin-top: 36px; }
+      .sec > h2 { font-size: 18px; font-weight: 600; }
+      .sec > .sub { margin: 4px 0 14px; max-width: 820px; font-size: 13.5px; color: hsl(var(--muted-foreground)); }
+      .card { border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: var(--radius); padding: 16px; }
+      .grid { display: grid; gap: 12px; }
+      .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      @media (max-width: 820px) { .g2, .g3 { grid-template-columns: 1fr; } .top-in { padding: 0 12px; } .wrap { padding: 24px 16px 64px; } }
+      ul.list { margin: 0; padding-left: 18px; font-size: 13.5px; }
+
+      /* ---- 标签：核实度、状态 ---- */
+      .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; }
+      .t-ok { background: rgb(var(--ok) / 0.12); color: rgb(var(--ok)); }
+      .t-bad { background: rgb(var(--bad) / 0.12); color: rgb(var(--bad)); }
+      .t-warn { background: rgb(var(--warn) / 0.12); color: rgb(var(--warn)); }
+      .t-info { background: rgb(var(--info) / 0.12); color: rgb(var(--info)); }
+      .t-mute { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+
+      /* ---- 提示框 ---- */
+      .callout { display: flex; gap: 10px; padding: 12px 14px; border-radius: var(--radius); font-size: 13.5px; border: 1px solid; }
+      .callout > i { margin-top: 3px; }
+      .c-info { background: rgb(var(--info) / 0.07); border-color: rgb(var(--info) / 0.3); }
+      .c-info > i { color: rgb(var(--info)); }
+      .c-warn { background: rgb(var(--warn) / 0.07); border-color: rgb(var(--warn) / 0.3); }
+      .c-warn > i { color: rgb(var(--warn)); }
+      .c-bad { background: rgb(var(--bad) / 0.07); border-color: rgb(var(--bad) / 0.3); }
+      .c-bad > i { color: rgb(var(--bad)); }
+      .c-ok { background: rgb(var(--ok) / 0.07); border-color: rgb(var(--ok) / 0.3); }
+      .c-ok > i { color: rgb(var(--ok)); }
+
+      /* ---- 主线流程图 ---- */
+      .flow { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; padding: 14px; border-radius: var(--radius); }
+      .flow .node { flex: 1 1 140px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; }
+      .flow .node b { display: block; font-size: 13px; margin-bottom: 2px; }
+      .flow .node.hl { border-color: hsl(var(--primary)); box-shadow: 0 0 0 1px hsl(var(--primary)); }
+      .flow .arrow { display: grid; place-items: center; color: hsl(var(--muted-foreground)); }
+
+      /* ---- 对比表 ---- */
+      .cmp-wrap { overflow-x: auto; border: 1px solid hsl(var(--border)); border-radius: var(--radius); }
+      .cmp th, .cmp td { padding: 9px 12px; font-size: 13px; vertical-align: top; border-bottom: 1px solid hsl(var(--border)); }
+      .cmp tr:last-child th, .cmp tr:last-child td { border-bottom: 0; }
+      .cmp thead th { background: hsl(var(--muted)); font-size: 12.5px; white-space: nowrap; }
+      .cmp tbody th { width: 120px; color: hsl(var(--muted-foreground)); font-weight: 500; }
+      .cmp .y { color: rgb(var(--ok)); }
+      .cmp .m { color: rgb(var(--warn)); }
+      .cmp .m b, .cmp .m { font-weight: 500; }
+
+      /* ---- 有序步骤 ---- */
+      .steps { list-style: none; counter-reset: s; display: grid; gap: 12px; }
+      .steps li { counter-increment: s; position: relative; padding-left: 32px; font-size: 13.5px; }
+      .steps li::before {
+        content: counter(s); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+        background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); display: grid; place-items: center; font-size: 12px; font-weight: 600;
+      }
+      .steps li small { display: block; color: hsl(var(--muted-foreground)); font-size: 12.5px; }
+
+      /* ---- 代码块（提案伪代码） ---- */
+      .codeblock { background: hsl(var(--muted)); border-radius: var(--radius); padding: 14px; font-family: "Geist Mono", "SF Mono", Consolas, monospace; font-size: 12.5px; overflow-x: auto; }
+
+      /* ---- 假浏览器框（原型） ---- */
+      .frame { border: 1px solid hsl(var(--border)); border-radius: 12px; overflow: hidden; background: hsl(var(--background)); }
+      .frame-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: hsl(var(--muted)); font-size: 12px; color: hsl(var(--muted-foreground)); }
+      .dot { width: 9px; height: 9px; border-radius: 50%; background: hsl(var(--border)); }
+      .proto { min-height: 360px; position: relative; }
+
+      /* ---- 设计标注层：顶栏开关控制显隐 ---- */
+      .note { outline: 1.5px dashed rgb(var(--violet)); outline-offset: 3px; position: relative; }
+      .note-txt { display: none; margin-top: 6px; font-size: 11.5px; line-height: 1.5; color: rgb(var(--violet)); }
+      .show-notes .note-txt { display: block; }
+      body:not(.show-notes) .note { outline: none; }
+
+      /* ---- 轻提示 ---- */
+      .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: none; }
+      .toast > div { display: flex; align-items: center; gap: 8px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); border-radius: 10px; padding: 10px 14px; font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+    </style>
+  </head>
+
+  <body class="show-notes">
+    <header class="top">
+      <div class="top-in">
+        <div class="brand">
+          <span class="logo"><i data-lucide="film"></i></span>视频封面与缩略图回退
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab" role="tab" data-tab="overview" aria-selected="true"><i data-lucide="map"></i>总览</button>
+          <button class="tab" role="tab" data-tab="demo" aria-selected="false"><i data-lucide="mouse-pointer-click"></i>交互演示</button>
+          <button class="tab" role="tab" data-tab="proto" aria-selected="false"><i data-lucide="layout-dashboard"></i>可点击原型</button>
+          <button class="tab" role="tab" data-tab="impl" aria-selected="false"><i data-lucide="database"></i>数据与接口</button>
+        </div>
+        <div class="spacer row">
+          <label class="row muted" style="font-size: 12px">
+            设计标注
+            <button class="switch" id="notesSw" role="switch" aria-checked="true" onclick="toggleNotes()"></button>
+          </label>
+          <button class="btn" onclick="document.documentElement.classList.toggle('dark')" aria-label="切换明暗主题">
+            <i data-lucide="sun-moon"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section id="tab-overview">
+        <h1 class="h1">没有图片服务，也能有封面</h1>
+        <p class="lead">无服务时，素材上传或生成转存完成后就进入预生成队列，后端生成 JPEG 并写回原存储。<b>画布 URL、前端行为和已配置的厂商链路都不变。</b></p>
+        <div class="callout c-info" style="margin-top: 16px">
+          <i data-lucide="info"></i><div><b>阅读说明。</b>这是设计提案，交互中的耗时和文件大小都是示意。依据来自 issue #191、仓库现状、FFmpeg 与 RustFS 官方文档。<br /><span class="muted">核实度：</span><span class="tag t-ok">代码已核对</span> <span class="tag t-ok">官方页面已核对</span> <span class="tag t-warn">格式兼容需实测</span></div>
+        </div>
+        <div class="sec">
+          <h2>素材入库后怎么得到封面</h2><p class="sub">处理服务仍然优先，没有服务时由 River 任务预生成。</p>
+          <div class="flow note"><div class="node"><b>素材入库</b>上传或生成转存成功</div><div class="arrow"><i data-lucide="arrow-right"></i></div><div class="node"><b>创建任务</b>记录 `thumb` 或 `poster`</div><div class="arrow"><i data-lucide="arrow-right"></i></div><div class="node hl"><b>后台预生成</b>ffmpeg 输出 JPEG 并写回</div><div class="arrow"><i data-lucide="arrow-right"></i></div><div class="node"><b>封面请求</b>只读取现成派生对象</div></div>
+          <div class="note-txt">设计标注：把处理成本放到素材入库后的后台队列，首次打开画布时只做读取。</div>
+          <div class="callout c-warn" style="margin-top: 10px"><i data-lucide="corner-down-right"></i><div><b>预生成失败仍可用。</b>图片回原图，视频返回 404 让前端显示已有占位。源素材上传和生成任务不回滚。</div></div>
+        </div>
+        <div class="sec"><h2>三种运行形态</h2><p class="sub">同一个 URL 根据存储和服务配置选择来源。</p><div class="grid g3">
+          <div class="card"><div class="row"><i data-lucide="cloud-cog"></i><b>厂商处理服务</b></div><div class="row" style="margin-top:6px"><span class="tag t-ok">优先</span></div><p class="muted" style="font-size:13px;margin-top:8px"><b>Cloudflare、COS、OSS。</b>后端只拼地址，厂商负责处理和缓存。</p></div>
+          <div class="card"><div class="row"><i data-lucide="server-cog"></i><b>后端预生成</b></div><div class="row" style="margin-top:6px"><span class="tag t-info">本期新增</span></div><p class="muted" style="font-size:13px;margin-top:8px"><b>本地、RustFS、AWS S3。</b>素材入库后排队生成 JPEG，封面请求只读缓存。</p></div>
+          <div class="card"><div class="row"><i data-lucide="shield-off"></i><b>生成不可用</b></div><div class="row" style="margin-top:6px"><span class="tag t-warn">可回退</span></div><p class="muted" style="font-size:13px;margin-top:8px"><b>没有 ffmpeg 或视频损坏。</b>图片原图继续可见，视频保留占位。</p></div>
+        </div></div>
+        <div class="sec"><h2>方案比较</h2><p class="sub">上传后异步预生成把处理放入可恢复队列，封面请求只读取已有结果。</p><div class="cmp-wrap"><table class="cmp"><thead><tr><th></th><th>按需持久化</th><th>上传后异步预生成</th><th>只在内存缓存</th></tr></thead><tbody>
+          <tr><th>首次访问</th><td>首次有一次处理延迟</td><td class="y">任务完成后命中对象，未完成时显示占位</td><td>首次有一次处理延迟</td></tr><tr><th>生成链路</th><td class="y">不改变上传和任务结算</td><td class="y">入队不阻塞源素材成功</td><td class="y">不改变</td></tr><tr><th>重启复用</th><td class="y">同存储对象可复用</td><td class="y">River job 可恢复</td><td class="m">会重复生成</td></tr><tr><th>核实度</th><td><span class="tag t-info">设计比较</span></td><td><span class="tag t-ok">用户已选择</span></td><td><span class="tag t-info">设计比较</span></td></tr>
+        </tbody></table></div></div>
+        <div class="sec"><h2>当用户打开没有图片服务的视频时</h2><p class="sub">后台异步生成首帧，浏览器和画布仍只认原来的地址。任务完成前允许显示占位。</p><div class="grid g2"><div class="card"><ol class="steps" style="margin:0;padding:0"><li><b>素材成功入库</b><small>上传或生成转存完成，源视频先可用。</small></li><li><b>创建异步任务</b><small>变体记录和 River job 在同一事务中提交。</small></li><li><b>后台截取首帧</b><small>流式落临时文件，使用 ffmpeg 输出 512px JPEG。</small></li><li><b>封面请求读取结果</b><small>任务 ready 后返回存储对象，未 ready 时走占位回退。</small></li></ol></div><div class="card"><div class="callout c-warn"><i data-lucide="triangle-alert"></i><div><b>提前说明边界</b><ul class="list" style="margin-top:6px"><li>预生成任务会消耗后台 CPU 和存储空间。</li><li>任务未完成或失败时视频显示占位。</li><li>源素材成功不依赖封面成功。</li></ul></div></div><p class="muted" style="font-size:12.5px;margin-top:10px">实现前需要用 MP4、MOV、WEBM 和 WEBP 素材做兼容性实测。</p></div></div></div>
+      </section>
+
+      <section id="tab-demo" hidden><h1 class="h1">交互演示</h1><p class="lead">选择素材类型和服务状态，观察最终响应。<b>这里模拟状态机，不调用真实服务。</b></p><div class="grid g2" style="margin-top:20px;grid-template-columns:240px minmax(0,1fr)"><div id="optList" class="grid" style="align-content:start"></div><div id="optPanel" class="card"></div></div></section>
+
+      <section id="tab-proto" hidden><h1 class="h1">可点击原型：上传后异步预生成</h1><p class="lead">数据在内存里，刷新复原。点击“上传视频”创建源素材和异步预生成任务，再点击“读取封面”模拟 `?v=poster`。切换到“损坏视频”可以看到任务失败和占位回退。</p><div class="frame" style="margin-top:18px"><div class="frame-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:8px">app.example.com / 画布 / 视频节点</span></div><div class="proto" id="proto"></div></div></section>
+
+      <section id="tab-impl" hidden><h1 class="h1">数据与接口（提案）</h1><p class="lead">对应 Markdown 第 6 至 11 节。新增 `asset_variants` 状态表和 River 预生成任务，没有新增公开 HTTP API。</p>
+        <div class="sec"><h2>关系</h2><p class="sub">源素材、存储、处理服务和派生对象各自负责什么。</p><div class="cmp-wrap"><table class="cmp"><thead><tr><th>对象</th><th>关系</th><th>含义</th></tr></thead><tbody><tr><th><code>assets</code></th><td>绑定一个 <code>storage_id</code></td><td>源文件的类型、key 和归属仍以现有素材表为准。</td></tr><tr><th>图片处理服务</th><td>一个存储最多一个已发布服务</td><td>命中时继续使用厂商变体。</td></tr><tr><th><code>_variants/v1</code></th><td>源 key + 参数的哈希</td><td><b>真实写入同一存储的 JPEG 对象。</b>数据库只保存状态和 key，后续请求复用该对象。</td></tr></tbody></table></div></div>
+        <div class="sec"><h2>数据模型</h2><p class="sub">新增状态表记录预生成、重试和派生对象。</p><div class="cmp-wrap"><table class="cmp"><thead><tr><th colspan="2"><code>asset_variants</code> 表</th></tr></thead><tbody><tr><th><code>asset_id + variant</code></th><td>唯一约束。一个图片只有 `thumb`，一个视频只有 `poster`。</td></tr><tr><th><code>status</code></th><td><code>not_needed | pending | running | ready | failed</code>，由服务和 River worker 推进。</td></tr><tr><th><code>storage_key</code></th><td><b>真实存储对象的 key</b>，例如 `_variants/v1/&lt;sha256&gt;.jpg`，ready 后通过现有 `/files` 读取。</td></tr><tr><th><code>attempts / last_error</code></th><td>记录重试次数和固定错误分类，不写入 ffmpeg 原始 stderr。</td></tr></tbody></table></div></div>
+        <div class="sec"><h2>接口</h2><div class="cmp-wrap"><table class="cmp"><thead><tr><th>方法与路径</th><th>行为</th><th>错误</th></tr></thead><tbody><tr><th><code>GET /files/&lt;key&gt;?v=thumb</code></th><td>处理服务优先，否则通过 <code>storage.Open</code> 读取 ready 的图片对象。</td><td>类型不匹配 404，未完成或失败回原图。</td></tr><tr><th><code>GET /files/&lt;key&gt;?v=poster</code></th><td>处理服务优先，否则通过 <code>storage.Open</code> 读取 ready 的视频首帧对象。</td><td>类型不匹配、未完成或失败 404。</td></tr><tr><th>内部 <code>AssetVariantArgs</code></th><td>River job 根据变体记录读取源对象，ffmpeg 生成并用 <code>storage.Put</code> 写入真实派生对象。</td><td>失败返回可重试错误，终态记录失败原因。</td></tr></tbody></table></div></div>
+        <div class="sec"><h2>核心流程伪代码</h2><div class="codeblock"><pre style="margin:0;font:inherit;white-space:pre-wrap">afterAssetCommitted(asset)
+  variant := variantOf(asset.kind)
+  create asset_variants(asset.id, variant, pending)
+  insert River AssetVariantArgs in the same transaction
+
+AssetVariantWorker(job)
+  mark running
+  source := storage.Open(asset.storage_key)
+  output := mediaGenerator.Generate(source, variant, maxEdge=512, time=0)
+  storage.Put(derivedKey(asset, variant, v1), output, "image/jpeg")
+  mark ready
+
+ResolveVariant(ctx, sourceKey, variant)
+  if processor.Resolve(...) returns ok return vendorTarget
+  if variant status is ready and object exists return targetOf(derivedKey)
+  if variant == thumb return originalTarget
+  return notFound</pre></div></div>
+        <div class="sec"><h2>已确认的决定</h2><div class="card"><ol class="list" style="padding-left:18px"><li><b>上传或生成转存后异步预生成</b>：用户已选择异步队列，封面请求只读取预生成结果，任务未完成时走回退。</li><li><b>保持变体地址</b>：`?v=thumb|poster` 不变，老画布和前端不用迁移。</li><li><b>处理服务优先</b>：已有厂商服务继续承担处理，后端预生成只负责缺失回退。</li></ol></div></div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const $ = (s, r = document) => r.querySelector(s);
+      /* 动态内容进 innerHTML 前必须过 esc() */
+      const esc = (s) =>
+        String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+      const icons = () => {
+        if (window.lucide) lucide.createIcons();
+      };
+
+      function toggleNotes() {
+        const on = document.body.classList.toggle("show-notes");
+        $("#notesSw").setAttribute("aria-checked", String(on));
+      }
+
+      let toastTimer;
+      function toast(msg, kind = "ok") {
+        const icon = { ok: "circle-check", bad: "circle-x", warn: "triangle-alert" }[kind] || "info";
+        $("#toast").innerHTML = `<div><i data-lucide="${icon}" style="color: rgb(var(--${kind}))"></i>${esc(msg)}</div>`;
+        icons();
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($("#toast").innerHTML = ""), 2200);
+      }
+
+      function showTab(id) {
+        document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + id));
+        document.querySelectorAll(".tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === id)));
+        window.scrollTo(0, 0);
+      }
+      document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
+
+      const demoOptions = [
+        { id: "video-service", label: "视频 · 有处理服务", kind: "video", service: true },
+        { id: "video-fallback", label: "视频 · 无处理服务", kind: "video", service: false },
+        { id: "image-fallback", label: "图片 · 无处理服务", kind: "image", service: false },
+      ];
+      let selected = "video-fallback";
+      function renderDemo() {
+        const item = demoOptions.find((x) => x.id === selected) || demoOptions[0];
+        $("#optList").innerHTML = demoOptions.map((x) => `<button class="btn ${x.id === selected ? "btn-primary" : "btn-outline"}" data-demo="${x.id}" style="justify-content:flex-start;height:auto;min-height:40px;text-align:left">${esc(x.label)}</button>`).join("");
+        $("#optPanel").innerHTML = `<div class="row"><i data-lucide="${item.kind === "video" ? "video" : "image"}"></i><b>${esc(item.label)}</b><span class="tag ${item.service ? "t-ok" : "t-info"} spacer">${item.service ? "302 厂商地址" : "River 预生成"}</span></div><div class="sec" style="margin-top:18px"><h2 style="font-size:16px">入库后的结果</h2><p class="sub">${item.service ? "处理服务已发布，不创建本地预生成任务。" : "源素材入库后创建 River job，封面请求只读取 ready 变体。"}</p><div class="codeblock"><code>${item.service ? "GET" : "River AssetVariantArgs"} /files/demo.${item.kind === "video" ? "mp4" : "png"}?v=${item.kind === "video" ? "poster" : "thumb"}</code><br /><span style="color:rgb(var(--${item.service ? "ok" : "info"}))">${item.service ? "302 → https://processor.example/variant" : "pending → running → ready → _variants/v1/&lt;sha256&gt;.jpg"}</span></div></div><div class="callout ${item.service ? "c-ok" : "c-info"}" style="margin-top:14px"><i data-lucide="${item.service ? "check" : "list-todo"}"></i><div><b>${item.service ? "现有链路保持不变" : "后台任务可重试"}</b><br /><span class="muted">${item.kind === "video" ? "视频取 0 秒首帧，长边最多 512px。" : "图片保持比例缩放，长边最多 512px。"}</span></div></div>`;
+        $("#optList").querySelectorAll("[data-demo]").forEach((b) => b.addEventListener("click", () => { selected = b.dataset.demo; renderDemo(); }));
+        icons();
+      }
+
+      const protoState = { source: "正常视频", status: "idle" };
+      function renderProto() {
+        const failed = protoState.source === "损坏视频";
+        const text = protoState.status === "uploading" ? "源素材已保存，正在执行预生成任务…" : protoState.status === "ready" ? "变体 ready · 读取封面不会启动 ffmpeg" : protoState.status === "read" ? "已读取 _variants/v1/<sha256>.jpg" : protoState.status === "error" ? "预生成失败 · 视频继续显示占位" : protoState.status === "pending" ? "变体 pending · 当前请求显示占位" : "尚未上传视频";
+        $("#proto").innerHTML = `<div style="padding:20px;max-width:620px"><div class="row"><span class="tag ${failed ? "t-bad" : "t-info"}">${esc(protoState.source)}</span><span class="tag t-mute spacer">模拟，非真实调用</span></div><div class="card note" style="margin-top:16px;min-height:180px;display:grid;place-items:center;background:${failed ? "rgb(var(--bad) / .06)" : "linear-gradient(145deg,#13202a,#304c55)"}"><div style="text-align:center"><i data-lucide="${failed ? "image-off" : "film"}" style="width:34px;height:34px"></i><p style="margin-top:8px">${esc(text)}</p></div></div><div class="row wrapflex" style="margin-top:16px"><button class="btn btn-primary" data-proto="upload" ${protoState.status === "uploading" ? "disabled" : ""}><i data-lucide="upload"></i>上传视频</button><button class="btn btn-outline" data-proto="read"><i data-lucide="image"></i>读取封面</button><button class="btn btn-outline" data-proto="toggle"><i data-lucide="repeat-2"></i>切换${failed ? "正常视频" : "损坏视频"}</button><span class="muted" style="font-size:12px">失败路径用于检查 404 与占位回退</span></div></div>`;
+        $("#proto").querySelector('[data-proto="upload"]').addEventListener("click", () => { protoState.status = "uploading"; renderProto(); setTimeout(() => { protoState.status = failed ? "error" : "ready"; renderProto(); toast(failed ? "预生成失败，源视频仍保留" : "预生成任务已完成", failed ? "warn" : "ok"); }, 900); });
+        $("#proto").querySelector('[data-proto="read"]').addEventListener("click", () => { protoState.status = protoState.status === "ready" ? "read" : "pending"; renderProto(); toast(protoState.status === "read" ? "已读取封面缓存" : "封面尚未 ready", protoState.status === "read" ? "ok" : "warn"); });
+        $("#proto").querySelector('[data-proto="toggle"]').addEventListener("click", () => { protoState.source = failed ? "正常视频" : "损坏视频"; protoState.status = "idle"; renderProto(); });
+        icons();
+      }
+      renderDemo();
+      renderProto();
+      icons();
+    </script>
+  </body>
+</html>

@@ -154,6 +154,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 	processorSvc := service.NewImageProcessorService(repository.NewImageProcessorRepository(db), storageRepo, storeRegistry, service.NewHTTPProcessorFetcher())
 	assetSvc.SetVariantResolver(processorSvc)
 	assetSvc.SetAvatarLocator(userRepo) // /files/avatars/... 从用户表反查头像所在的存储
+	assetVariantSvc := service.NewAssetVariantService(repository.NewAssetVariantRepository(db), assetRepo, storeRegistry, videoframe.New(videoframe.Options{MaxConcurrent: 2}))
+	assetVariantSvc.SetProcessor(processorSvc)
+	assetVariantSvc.SetAssetScheduler(assetSvc)
 
 	// 登录页展示：条目引用素材表里的视频 / 封面，地址复用素材服务的稳定地址（/files/<key>），设置走 system_settings 键值表；
 	// 后台素材库列表另需生成任务（带出提示词 / 模型名）和用户名（显示作者）
@@ -365,7 +368,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	canvasShareSvc := service.NewCanvasShareService(canvasShares, assetSvc, canvasGuard).WithArchivePersistence(archiveRepo, nil).WithArchiveStore(assetSvc)
 	dramaImportRepo := repository.NewDramaCanvasImportRepository(db)
 	dramaImportSvc := service.NewDramaCanvasImportService(dramaImportRepo, cfg.JWT.Secret, assetSvc.FileURL)
-	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc)
+	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc, assetVariantSvc)
 	if err != nil {
 		stopRunner(runnerStop)
 		closeRedis(rdb)
@@ -378,6 +381,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	storyboardRepo.SetEnqueuer(taskQueue) // 分镜表拆分镜任务与 job 在业务事务里一并提交。
 	dramaRepo.SetEnqueuer(taskQueue)      // 短剧项目、流水线任务与 River job 在业务事务里一并提交。
 	dramaImportRepo.SetEnqueuer(taskQueue)
+	assetVariantSvc.SetEnqueuer(taskQueue)
 	canvasShareSvc.WithArchivePersistence(archiveRepo, taskQueue)
 	if composeSvc != nil {
 		collaborationSvc.WithCompose(composeSvc.WithEnqueuer(taskQueue))

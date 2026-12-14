@@ -82,6 +82,7 @@ type Config struct {
 	CanvasCut         CanvasCutHandler
 	DramaCanvasImport DramaCanvasImportHandler
 	CanvasArchive     CanvasArchiveHandler
+	AssetVariants     AssetVariantHandler
 
 	Enabled bool // 本实例是否执行任务；为 false 时只能入队（API-only 实例）
 
@@ -206,6 +207,10 @@ func New(cfg Config) (*Runtime, error) {
 			AddWorker(workers, &canvasArchiveWorker{rt: rt})
 			rc.Queues[canvasArchiveQueue] = river.QueueConfig{MaxWorkers: min(hardCap, 2)}
 			registerCanvasArchiveCleanup(rc, workers, cfg.CanvasArchive)
+		}
+		if cfg.AssetVariants != nil {
+			AddWorker(workers, &assetVariantWorker{rt: rt})
+			rc.Queues[assetVariantQueue] = river.QueueConfig{MaxWorkers: min(hardCap, 2)}
 		}
 		if cfg.Notifier != nil {
 			AddWorker(workers, &notifyWorker{rt: rt})

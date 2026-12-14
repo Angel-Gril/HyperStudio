@@ -58,7 +58,11 @@ func NewFilesHandler(res FileResolver) gin.HandlerFunc {
 		}
 
 		if target.Local != nil {
-			storage.FileServer(target.Local)(c)
+			key := target.LocalKey
+			if key == "" {
+				key = strings.TrimPrefix(c.Param("filepath"), "/")
+			}
+			storage.ServeFile(target.Local, key)(c)
 			return
 		}
 

@@ -79,10 +79,11 @@ type AssetService struct {
 	cfg    config.Storage
 	now    func() time.Time
 
-	redirects            redirectCache        // /files 跳转的签名结果缓存
-	intents              UploadIntentRepo     // 浏览器直传的上传意图；没有开启直传能力时为 nil
-	variants             AssetVariantResolver // 缩略图 / 封面的处理服务解析；没有配置时变体一律回退
-	avatars              AvatarLocator        // 头像反查（头像不在 assets 表里）；为 nil 时 /files/avatars/... 一律 404
+	redirects            redirectCache         // /files 跳转的签名结果缓存
+	intents              UploadIntentRepo      // 浏览器直传的上传意图；没有开启直传能力时为 nil
+	variants             AssetVariantResolver  // 缩略图 / 封面的处理服务解析；没有配置时变体一律回退
+	variantScheduler     AssetVariantScheduler // 素材入库后的异步变体预生成；没有队列时不预生成
+	avatars              AvatarLocator         // 头像反查（头像不在 assets 表里）；为 nil 时 /files/avatars/... 一律 404
 	canvasReferences     *repository.CanvasCollaborationRepository
 	assetReferences      AssetReferenceRepo
 	dramaAssetReferences DramaAssetReferenceRepo
@@ -597,6 +598,7 @@ func (s *AssetService) storeIngestedAsset(ctx context.Context, store storage.Sto
 		s.cleanup(ctx, store, key)
 		return nil, "", fmt.Errorf("保存素材记录失败: %w", err)
 	}
+	s.ScheduleVariants(ctx, asset)
 	url := s.fileURL(key)
 	return asset, url, nil
 }
@@ -724,6 +726,7 @@ func sanitizeAssetFileName(name string) string {
 // FileTarget 是 /files/<key> 的处理结果：本地存储由后端直接提供文件，对象存储跳转到签名 / 公开地址。
 type FileTarget struct {
 	Local       *storage.LocalStorage // 非空：由后端直接提供文件
+	LocalKey    string                // 本地存储实际提供的 key；空值表示使用请求 URL 中的 key
 	RedirectURL string                // 非空：302 跳转目标
 	MaxAge      time.Duration         // 允许浏览器缓存这次跳转的时长
 }
@@ -787,7 +790,7 @@ func (s *AssetService) lookupAvatar(ctx context.Context, key string) (*model.Ass
 func (s *AssetService) targetOf(ctx context.Context, h *storage.Handle, key string, a *model.Asset) (*FileTarget, error) {
 	// 1. 本地磁盘：后端直接提供（支持 Range，视频可拖动）
 	if ls, ok := h.Storage.(*storage.LocalStorage); ok {
-		return &FileTarget{Local: ls}, nil
+		return &FileTarget{Local: ls, LocalKey: key}, nil
 	}
 
 	// 2. 对象存储：跳转到签名（或公开）地址。同一个文件在 ttl/2 内复用同一个地址，

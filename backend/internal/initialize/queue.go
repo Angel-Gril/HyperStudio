@@ -29,7 +29,7 @@ const riverUIPrefix = "/api/v1/admin/river"
 // 拿不到时（例如经过不支持 LISTEN 的连接池）退化成轮询，只是取任务慢一点。
 func newTaskQueue(cfg *config.Config, db *gorm.DB, taskSvc *service.GenerationTaskService, executor provider.Executor,
 	assetSvc *service.AssetService, settingsSvc *service.SettingsService, dramaSvc queue.DramaHandler, stepSvc queue.StepTrialHandler, marketingSvc queue.MarketingHandler,
-	storyboardSvc queue.StoryboardSplitHandler, composeSvc *service.CanvasComposeService, canvasCutSvc queue.CanvasCutHandler, dramaImportSvc queue.DramaCanvasImportHandler, archiveSvc queue.CanvasArchiveHandler) (*queue.Runtime, *pgxpool.Pool, error) {
+	storyboardSvc queue.StoryboardSplitHandler, composeSvc *service.CanvasComposeService, canvasCutSvc queue.CanvasCutHandler, dramaImportSvc queue.DramaCanvasImportHandler, archiveSvc queue.CanvasArchiveHandler, assetVariantSvc queue.AssetVariantHandler) (*queue.Runtime, *pgxpool.Pool, error) {
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, nil, fmt.Errorf("取数据库连接池失败: %w", err)
@@ -56,6 +56,7 @@ func newTaskQueue(cfg *config.Config, db *gorm.DB, taskSvc *service.GenerationTa
 		CanvasCut:         canvasCutSvc,
 		DramaCanvasImport: dramaImportSvc,
 		CanvasArchive:     archiveSvc,
+		AssetVariants:     assetVariantSvc,
 		HardCap:           cfg.AI.Queue.MaxConcurrency,
 		Notifier:          notifier, AgentNotify: cfg.Agent.Enabled,
 		Version: version.Version, Hostname: host, StopTimeout: cfg.Server.ShutdownTimeout,

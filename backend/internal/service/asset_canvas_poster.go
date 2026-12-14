@@ -11,6 +11,7 @@ import (
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/outbound"
 	"video-canvas/internal/provider"
+	"video-canvas/internal/storage"
 )
 
 const canvasPosterMaxBytes = 8 << 20
@@ -22,24 +23,46 @@ var canvasPosterClient = outbound.Client("asset.canvas_poster", &http.Client{
 	},
 })
 
-// OpenCanvasPoster 按视频素材归属读取同一处理服务生成的封面。
+// OpenCanvasPoster 按视频素材归属读取封面：已发布的图片处理服务优先，没有时读后端预生成的首帧。
 func (s *AssetService) OpenCanvasPoster(ctx context.Context, userID, assetID uint64) (*provider.AssetFile, error) {
 	asset, err := s.Get(ctx, userID, assetID)
 	if err != nil {
 		return nil, err
 	}
-	if s.variants == nil || asset.Kind != "video" || asset.StorageKey == "" {
+	if asset.Kind != "video" || asset.StorageKey == "" {
 		return nil, provider.ErrAssetNotFound
 	}
 	handle, err := s.stores.Get(ctx, asset.StorageID)
 	if err != nil {
 		return nil, provider.ErrAssetNotFound
 	}
-	target, ok, err := s.variants.Resolve(ctx, asset.StorageID, handle, asset.StorageKey, imageproc.VariantPoster)
-	if err != nil || !ok {
+	if s.variants != nil {
+		if target, ok, resolveErr := s.variants.Resolve(ctx, asset.StorageID, handle, asset.StorageKey, imageproc.VariantPoster); resolveErr == nil && ok {
+			return readCanvasPoster(ctx, asset, target.URL)
+		}
+	}
+	return s.openLocalPoster(ctx, handle, asset)
+}
+
+// openLocalPoster 读取已预生成的首帧对象；没有 ready 记录、对象丢失或内容不是图片都按没有封面处理。
+func (s *AssetService) openLocalPoster(ctx context.Context, handle *storage.Handle, asset *model.Asset) (*provider.AssetFile, error) {
+	if s.variantScheduler == nil {
 		return nil, provider.ErrAssetNotFound
 	}
-	return readCanvasPoster(ctx, asset, target.URL)
+	key, ok := s.variantScheduler.ReadyKey(ctx, asset.ID, imageproc.VariantPoster)
+	if !ok {
+		return nil, provider.ErrAssetNotFound
+	}
+	body, err := handle.Storage.Open(ctx, key)
+	if err != nil {
+		return nil, provider.ErrAssetNotFound
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, canvasPosterMaxBytes+1))
+	if err != nil || len(data) > canvasPosterMaxBytes {
+		return nil, provider.ErrAssetNotFound
+	}
+	return canvasPosterFile(asset, data)
 }
 
 func readCanvasPoster(ctx context.Context, asset *model.Asset, url string) (*provider.AssetFile, error) {
@@ -59,6 +82,11 @@ func readCanvasPoster(ctx context.Context, asset *model.Asset, url string) (*pro
 	if err != nil || len(data) > canvasPosterMaxBytes {
 		return nil, provider.ErrAssetNotFound
 	}
+	return canvasPosterFile(asset, data)
+}
+
+// canvasPosterFile 校验封面确实是图片，并以封面的类型和大小包装成文件。
+func canvasPosterFile(asset *model.Asset, data []byte) (*provider.AssetFile, error) {
 	mime := http.DetectContentType(data)
 	switch mime {
 	case "image/jpeg", "image/png", "image/webp", "image/gif":

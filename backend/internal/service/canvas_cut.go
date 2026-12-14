@@ -35,6 +35,8 @@ type canvasCutAssets interface {
 	Get(context.Context, uint64, uint64) (*model.Asset, error)
 	PrepareDramaVideo(context.Context, uint64, string) (*model.Asset, error)
 	DiscardCopies(context.Context, []*model.Asset)
+	// ScheduleVariants 在素材行提交后安排封面 / 缩略图的异步预生成。
+	ScheduleVariants(context.Context, *model.Asset)
 }
 
 type canvasCutAssetWriter interface {
@@ -186,6 +188,7 @@ func (s *CanvasCutService) RenderCutExport(ctx context.Context, userID uint64, r
 		s.assets.DiscardCopies(ctx, []*model.Asset{asset})
 		return "", err
 	}
+	s.assets.ScheduleVariants(ctx, asset)
 	return strconv.FormatUint(asset.ID, 10), nil
 }
 
