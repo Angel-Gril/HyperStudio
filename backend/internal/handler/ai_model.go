@@ -1,15 +1,35 @@
 package handler
 
 import (
+	"context"
+
 	"github.com/gin-gonic/gin"
 
 	"video-canvas/internal/pkg/response"
 	"video-canvas/internal/provider"
 )
 
+// ModelFilingSupport 判断哪些视频模型生成时会走备案引用。
+type ModelFilingSupport interface {
+	FilingSupportedModels(ctx context.Context, userID uint64, keys []string) map[string]bool
+}
+
 // AIModelHandler 面向画布的模型清单接口。
 type AIModelHandler struct {
 	registry provider.Registry
+	filing   ModelFilingSupport
+}
+
+// modelView 在公开字段之外补一个只对视频模型有意义的 supports_filing，不支持时省略。
+type modelView struct {
+	provider.ModelInfo
+	SupportsFiling bool `json:"supports_filing,omitempty"`
+}
+
+// WithFilingSupport 接入备案判断；不接时清单只有公开字段。
+func (h *AIModelHandler) WithFilingSupport(filing ModelFilingSupport) *AIModelHandler {
+	h.filing = filing
+	return h
 }
 
 func NewAIModelHandler(registry provider.Registry) *AIModelHandler {
@@ -34,5 +54,25 @@ func (h *AIModelHandler) List(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, models)
+	response.OK(c, h.withFiling(c, models))
+}
+
+// withFiling 给支持备案的视频模型打上 supports_filing，供图片节点判断「未备案」是否相关。
+func (h *AIModelHandler) withFiling(c *gin.Context, models []provider.ModelInfo) []modelView {
+	views := make([]modelView, len(models))
+	var videos []string
+	for i, m := range models {
+		views[i].ModelInfo = m
+		if m.Kind == "video" {
+			videos = append(videos, m.Key)
+		}
+	}
+	if h.filing == nil || len(videos) == 0 {
+		return views
+	}
+	supported := h.filing.FilingSupportedModels(c.Request.Context(), currentUserID(c), videos)
+	for i := range views {
+		views[i].SupportsFiling = supported[views[i].Key]
+	}
+	return views
 }
