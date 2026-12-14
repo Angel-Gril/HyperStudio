@@ -14,7 +14,9 @@ import {
   canvasFilingImages,
   canvasFilingRows,
   canvasImageFilingSummaries,
+  filingVideoModels,
   isCanvasFilingRequired,
+  nodeUsesFilingModel,
 } from "@/utils/virtual-human/canvas-filing";
 import type { IncomingLink } from "@/utils/tasks/capabilities";
 import { deserializeGraph, serializeGraph } from "@/utils/canvas/canvas-persistence";
@@ -187,4 +189,22 @@ test("视频节点的要求备案选择能随画布保存读回，并计入撤�
   expect(contentKey({ nodes: [video], edges: [] })).not.toBe(
     contentKey({ nodes: [cleared], edges: [] }),
   );
+});
+
+test("支持备案的视频模型来自清单标记，没选模型时按清单第一个算", () => {
+  const spec = filingVideoModels([
+    { key: "kling", supports_filing: undefined },
+    { key: "seedance", supports_filing: true },
+    { key: "veo", supports_filing: false },
+  ]);
+  expect([...spec.supported]).toEqual(["seedance"]);
+  expect(spec.fallback).toBe("kling");
+  expect(nodeUsesFilingModel("seedance", spec)).toBe(true);
+  expect(nodeUsesFilingModel("kling", spec)).toBe(false);
+  expect(nodeUsesFilingModel("下线的模型", spec)).toBe(false);
+  expect(nodeUsesFilingModel(undefined, spec)).toBe(false);
+
+  const defaultIsSeedance = filingVideoModels([{ key: "seedance", supports_filing: true }]);
+  expect(nodeUsesFilingModel(undefined, defaultIsSeedance)).toBe(true);
+  expect(nodeUsesFilingModel(undefined, filingVideoModels([]))).toBe(false);
 });

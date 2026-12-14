@@ -548,6 +548,7 @@ function MediaTaskNode({
         titleSuffix={
           kind === "image" && view.phase === "done" && data.assetId ? (
             <ImageFilingBadge
+              nodeId={id}
               assetId={data.assetId}
               shortSide={Math.min(frame.width, frame.height)}
             />

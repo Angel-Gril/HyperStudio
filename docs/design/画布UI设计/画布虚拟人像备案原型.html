@@ -76,6 +76,26 @@
       .filing-badge[data-state="pending"] [aria-hidden="true"] { color: var(--status-warning); }
       .filing-badge[data-state="failed"] [aria-hidden="true"] { color: var(--destructive); }
       .filing-badge[data-changed] { animation: fade 120ms var(--ease); }
+      .filing-badge[data-state="missing"],
+      .filing-badge[data-state="unknown"] { padding: 0 2px; border-color: transparent; background: transparent; color: var(--muted-foreground); font-weight: 400; }
+      .badge-grid[data-compact] .filing-badge:is([data-state="missing"], [data-state="unknown"]),
+      .rule-stage[data-compact] .filing-badge:is([data-state="missing"], [data-state="unknown"]) { display: none; }
+      .rule-demo { margin-bottom: 24px; display: grid; gap: 12px; }
+      .rule-controls { flex-wrap: wrap; }
+      .rule-controls label { display: flex; align-items: center; gap: 8px; }
+      .rule-stage { display: grid; grid-template-columns: minmax(0, 220px) 56px minmax(0, 1fr); align-items: center; gap: 0; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
+      .rule-stage .preview { margin-top: 8px; aspect-ratio: 4 / 3; }
+      .rule-stage[data-compact] .filing-badge { justify-content: center; width: 16px; height: 16px; padding: 0; }
+      .rule-stage[data-compact] .filing-badge [data-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .rule-wires { display: grid; gap: 14px; }
+      .rule-wire { height: 2px; background: var(--ring); border-radius: 1px; }
+      .rule-wire[hidden] { display: block !important; visibility: hidden; }
+      .rule-videos { display: grid; gap: 14px; }
+      .rule-video { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+      .rule-video[hidden] { display: flex !important; visibility: hidden; }
+      .rule-video small { white-space: nowrap; }
+      .rule-video[data-supported="true"] small { color: var(--status-success); }
+      #rule-readout { min-height: 22px; color: var(--muted-foreground); }
       .badge-grid[data-compact] { grid-template-columns: repeat(4, minmax(0, 108px)); }
       .badge-grid[data-compact] .filing-badge { justify-content: center; width: 16px; height: 16px; padding: 0; }
       .badge-grid[data-compact] .filing-badge [data-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -142,6 +162,8 @@
         .badge-grid[data-compact] { grid-template-columns: repeat(2, minmax(0, 108px)); }
         .preview { aspect-ratio: auto; height: 64px; }
         .reference, .row { flex-wrap: wrap; }
+        .rule-stage { grid-template-columns: 1fr; gap: 12px; }
+        .rule-wires { display: none; }
       }
       @media (prefers-reduced-motion: reduce) { *, *::backdrop { animation: none !important; } }
     </style>
@@ -150,6 +172,47 @@
     <main>
       <header><h1>画布 · 虚拟人像备案</h1><small>交互原型</small></header>
       <p><a href="./视频参考图备案原型.html">查看新版视频参考图备案原型 →</a></p>
+      <section class="rule-demo" aria-labelledby="rule-demo-title">
+        <h2 id="rule-demo-title">出现规则：有记录的状态始终显示，没记录只在会用到备案时出现</h2>
+        <div class="rule-controls row">
+          <label>下游连线
+            <select id="rule-links">
+              <option value="none">没有连线</option>
+              <option value="ark">连到 Seedance · 方舟（支持备案）</option>
+              <option value="kling">连到 可灵（不支持备案）</option>
+              <option value="both">两个都连</option>
+            </select>
+          </label>
+          <label>备案记录
+            <select id="rule-record">
+              <option value="none">无记录</option>
+              <option value="unknown">读取失败</option>
+              <option value="pending">备案中</option>
+              <option value="failed">需处理</option>
+              <option value="ready">已备案</option>
+            </select>
+          </label>
+          <button id="rule-compact" type="button" aria-pressed="false">缩小画布</button>
+        </div>
+        <div class="rule-stage" id="rule-stage">
+          <article class="badge-example">
+            <div class="node-title-line">
+              <h3>林夏主图</h3>
+              <span class="filing-badge" id="rule-badge" role="status" hidden></span>
+            </div>
+            <div class="preview" aria-hidden="true">林</div>
+          </article>
+          <div class="rule-wires" aria-hidden="true">
+            <div class="rule-wire" id="wire-ark"></div>
+            <div class="rule-wire" id="wire-kling"></div>
+          </div>
+          <div class="rule-videos">
+            <div class="rule-video" id="video-ark" data-supported="true"><span>视频 · Seedance 2.0</span><small>方舟 · 支持备案</small></div>
+            <div class="rule-video" id="video-kling" data-supported="false"><span>视频 · 可灵</span><small>不支持备案</small></div>
+          </div>
+        </div>
+        <p id="rule-readout" aria-live="polite"><small></small></p>
+      </section>
       <section class="badge-demo" aria-labelledby="badge-demo-title">
         <div class="row">
           <h2 id="badge-demo-title">图片标题旁的备案状态</h2>
@@ -409,6 +472,50 @@
         find("feedback").textContent = requiresFiling ? "模拟提交成功 · 已使用当前渠道的备案图" : "模拟提交成功 · 已检查当前渠道的参考图";
       });
       render();
+    </script>
+    <script>
+      (() => {
+        const $ = (id) => document.getElementById(id);
+        const labels = { missing: "未备案", unknown: "状态未知", pending: "备案中", failed: "需处理", ready: "已备案" };
+        const icons = { missing: "○", unknown: "?", pending: "◷", failed: "!", ready: "✓" };
+        const supports = { ark: true, kling: false };
+        const links = { none: [], ark: ["ark"], kling: ["kling"], both: ["ark", "kling"] };
+        let shown;
+        function render() {
+          const linked = links[$("rule-links").value];
+          for (const key of ["ark", "kling"]) {
+            $("wire-" + key).hidden = $("video-" + key).hidden = !linked.includes(key);
+          }
+          const relevant = linked.some((key) => supports[key]);
+          const record = $("rule-record").value;
+          // 有记录的状态始终显示；无记录与读取失败只在有下游备案视频节点时显示
+          const state = record === "none" ? (relevant ? "missing" : null) : record === "unknown" ? (relevant ? "unknown" : null) : record;
+          const badge = $("rule-badge");
+          badge.hidden = !state;
+          if (state && state !== shown) {
+            badge.dataset.state = state;
+            badge.innerHTML = `<span aria-hidden="true">${icons[state]}</span><span data-label>${labels[state]}</span>`;
+            badge.removeAttribute("data-changed");
+            void badge.offsetWidth;
+            badge.setAttribute("data-changed", "");
+          }
+          shown = state;
+          const compact = $("rule-stage").hasAttribute("data-compact");
+          $("rule-readout").firstChild.textContent = state
+            ? `显示「${labels[state]}」${compact && (state === "missing" || state === "unknown") ? "，但缩小到低清档时隐藏" : ""}`
+            : record === "none" || record === "unknown"
+              ? "不显示：没有连到支持备案的视频节点"
+              : "";
+        }
+        $("rule-links").addEventListener("change", render);
+        $("rule-record").addEventListener("change", render);
+        $("rule-compact").addEventListener("click", (event) => {
+          const on = $("rule-stage").toggleAttribute("data-compact");
+          event.currentTarget.setAttribute("aria-pressed", String(on));
+          render();
+        });
+        render();
+      })();
     </script>
   </body>
 </html>

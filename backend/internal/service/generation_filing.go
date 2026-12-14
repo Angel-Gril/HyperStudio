@@ -41,6 +41,25 @@ func (s *GenerationTaskService) CheckGenerationFiling(ctx context.Context, userI
 	return s.generationFiling(ctx, userID, snap, ids)
 }
 
+// FilingSupportedModels 返回给定模型 key 里生成时会走备案引用的那些，供模型清单标注 supports_filing。
+// 规则与 CheckGenerationFiling 的 supported 完全一致：同一个冻结模型快照、同一个渠道探测。
+// 单个模型读不到快照或探测失败时按不支持处理，不让整张清单失败。
+func (s *GenerationTaskService) FilingSupportedModels(ctx context.Context, userID uint64, keys []string) map[string]bool {
+	out := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		snap, err := s.registry.Snapshot(ctx, key)
+		if err != nil {
+			continue
+		}
+		check, err := s.generationFiling(ctx, userID, snap, nil)
+		if err != nil {
+			continue
+		}
+		out[key] = check.Supported
+	}
+	return out
+}
+
 func filingImageIDs(raw []string) ([]uint64, error) {
 	if len(raw) > model.MaxFilingBatchSize {
 		return nil, errcode.ErrInvalidParams.WithMsg("备案参考图必须使用有效的素材 ID")

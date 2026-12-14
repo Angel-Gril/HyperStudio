@@ -18,6 +18,7 @@ import { filingChannelLabel } from "@/components/virtual-human/filing-channel-pi
 import { FilingRecordsBody } from "@/components/virtual-human/filing-records";
 import { FilingStatus } from "@/components/virtual-human/filing-status";
 import { HumanDetailDialog } from "@/components/virtual-human/human-detail-dialog";
+import { useRemoteModels } from "@/hooks/use-models";
 import { useVirtualHumans } from "@/hooks/use-virtual-humans";
 import { SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -26,7 +27,9 @@ import { filingUnconfigured } from "@/utils/virtual-human/virtual-human";
 import {
   canvasFilingRows,
   canvasImageFilingSummaries,
+  filingVideoModels,
   type CanvasFilingRow,
+  type FilingVideoModels,
   type ImageFilingSummary,
 } from "@/utils/virtual-human/canvas-filing";
 
@@ -39,6 +42,8 @@ type CanvasFilingActions = {
   start: (request: CanvasFilingRequest) => void;
   show: (assetId?: string, filter?: FilingFilter) => void;
   imageSummaries: ReadonlyMap<string, ImageFilingSummary> | "unavailable" | null;
+  /** 哪些视频模型走备案引用；清单还没加载好时为 null，图片节点据此判断「未备案」是否相关 */
+  videoModels: FilingVideoModels | null;
 };
 
 const CanvasFilingContext = createContext<CanvasFilingActions | null>(null);
@@ -92,6 +97,11 @@ export function CanvasFilingProvider({
     if (humans.humans) return canvasImageFilingSummaries(humans.humans);
     return humans.error ? "unavailable" : null;
   }, [humans.humans, humans.error]);
+  const remoteVideo = useRemoteModels("video");
+  const videoModels = useMemo(
+    () => (remoteVideo.status === "ready" ? filingVideoModels(remoteVideo.models) : null),
+    [remoteVideo.status, remoteVideo.models],
+  );
   const assetIds = useMemo(() => new Set(rows.map((row) => row.asset.id)), [rows]);
   const closeRequest = useCallback(() => setRequest(null), []);
   const { reload } = humans;
@@ -111,8 +121,8 @@ export function CanvasFilingProvider({
   /** 读到了真人库、但管理员还没配可用渠道：不出徽标、入口和按钮，免得点了只弹「没有可用渠道」 */
   const unconfigured = filingUnconfigured(humans);
   const context = useMemo<CanvasFilingActions | null>(
-    () => (unconfigured ? null : { start: setRequest, show, imageSummaries }),
-    [unconfigured, show, imageSummaries],
+    () => (unconfigured ? null : { start: setRequest, show, imageSummaries, videoModels }),
+    [unconfigured, show, imageSummaries, videoModels],
   );
   const showBatch = (batch?: FilingBatch, assetId?: string) => {
     setBatchSeed(batch);

@@ -488,7 +488,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		})),
 		VirtualHuman: handler.NewVirtualHumanHandler(virtualHumans),
 		Files:        handler.NewFilesHandler(assetSvc),
-		AIModel:      handler.NewAIModelHandler(aiCfgSvc),
+		AIModel:      handler.NewAIModelHandler(aiCfgSvc).WithFilingSupport(taskSvc),
 		AdminAI:      handler.NewAdminAIHandler(aiCfgSvc),
 		AdminCatalog: handler.NewAdminCatalogHandler(service.NewAICatalogService(aiChannelSvc, aiPluginSvc, aiCfgSvc)),
 		AdminPlugin:  handler.NewAdminPluginHandler(aiPluginSvc),

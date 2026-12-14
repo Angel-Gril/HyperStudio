@@ -804,3 +804,46 @@ func genTaskItoa(n uint64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+// filingModelEnv 用同一份依赖按给定的备案探测结果造服务，供 FilingSupportedModels 逐条件验证。
+type unsupportedGenTaskFiling struct{}
+
+func (unsupportedGenTaskFiling) StrictFiledAsset(context.Context, uint64, uint64, provider.ChannelSnapshot) (string, string, error) {
+	return "", provider.FilingChannelUnsupported, nil
+}
+
+func TestGenerationTaskFilingSupportedModels(t *testing.T) {
+	official := provider.ChannelSnapshot{Key: "ark", PluginKey: "doubao-video", BaseURL: "https://ark.cn-beijing.volces.com/api/v3"}
+	tests := []struct {
+		name    string
+		kind    string
+		channel provider.ChannelSnapshot
+		filing  provider.StrictFiledAssetResolver
+		err     error
+		want    bool
+	}{
+		{"官方域名的 doubao-video 视频模型支持", model.KindVideo, official, fakeGenTaskFiling{}, nil, true},
+		{"第三方中转域名不支持", model.KindVideo, provider.ChannelSnapshot{Key: "relay", PluginKey: "doubao-video", BaseURL: "https://relay.example.com/api/v3"}, fakeGenTaskFiling{}, nil, false},
+		{"渠道用 base64 传图时不支持", model.KindVideo, provider.ChannelSnapshot{Key: "ark", PluginKey: "doubao-video", BaseURL: official.BaseURL, Settings: map[string]any{"as": "base64"}}, fakeGenTaskFiling{}, nil, false},
+		{"其他插件不支持", model.KindVideo, provider.ChannelSnapshot{Key: "k", PluginKey: "kling", BaseURL: official.BaseURL}, fakeGenTaskFiling{}, nil, false},
+		{"图片模型不支持", model.KindImage, official, fakeGenTaskFiling{}, nil, false},
+		{"渠道没启用备案时不支持", model.KindVideo, official, unsupportedGenTaskFiling{}, nil, false},
+		{"模型不可用时不支持，不让清单失败", model.KindVideo, official, fakeGenTaskFiling{}, provider.ErrModelUnavailable, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newGenTaskEnv(t)
+			env.registry.snap.Model.Kind = tt.kind
+			env.registry.snap.Channel = tt.channel
+			env.registry.err = tt.err
+			svc := service.NewGenerationTaskService(service.GenerationTaskDeps{
+				Repo: env.repo, Registry: env.registry, Executor: fakeGenTaskExecutor{}, Assets: fakeGenTaskAssets{},
+				FiledAssets: tt.filing, Broadcaster: ws.NopBroadcaster{}, Limits: genTaskLimits{maxActive: 2, initial: 50},
+			})
+			got := svc.FilingSupportedModels(context.Background(), 1, []string{"m1"})
+			if got["m1"] != tt.want {
+				t.Fatalf("FilingSupportedModels = %v，期望 m1=%v", got, tt.want)
+			}
+		})
+	}
+}

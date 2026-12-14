@@ -66,7 +66,7 @@ test.each([
   expect(result.assetIds).toEqual([]);
 });
 
-test("未选中图片在标题旁显示当前版本的备案状态，缩小后保留图标", async () => {
+test("未选中图片在标题旁显示备案状态：没记录只在连到支持备案的视频节点时显示，缩小后保留图标", async () => {
   const dom = await installStaticMotionDom();
   const originalImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
   Object.defineProperty(globalThis, "Image", { configurable: true, value: dom.win.Image });
@@ -75,21 +75,36 @@ test("未选中图片在标题旁显示当前版本的备案状态，缩小后�
   const { CanvasFilingProvider } = await import("@/components/canvas-editor/canvas-filing");
   const { ImageCanvasNode } = await import("@/components/canvas-editor/video-node");
   const { TooltipProvider } = await import("@/components/ui/tooltip");
+  const { useModelsStore } = await import("@/store/models");
   const { default: service } = await import("@/utils/requests/service");
+  useModelsStore.setState({ byKind: {} });
   const asset = { id: 101, kind: "image", url: "/files/101.png" };
   let finishLoading: (value: never) => void = () => {};
   const request = spyOn(service, "get").mockImplementation(async (url) => {
+    if (url === "/models")
+      return [
+        { key: "kling", kind: "video", label: "可灵" },
+        { key: "seedance", kind: "video", label: "Seedance", supports_filing: true },
+      ] as never;
     if (url !== "/virtual-humans") return [] as never;
     return new Promise<never>((resolve) => {
       finishLoading = resolve;
     });
   });
+  const video = (id: string, model: string) => ({
+    id,
+    type: "canvas" as const,
+    position: { x: 400, y: 0 },
+    data: { kind: "video" as const, label: id, model },
+  });
+  const link = (id: string, source: string, target: string) => ({ id, source, target });
   function Example() {
     const [assetId, setAssetId] = useState("101");
     const store = useStoreApi();
     return (
       <>
         <button onClick={() => setAssetId("102")}>切换图片版本</button>
+        <button onClick={() => setAssetId("101")}>切回已备案版本</button>
         <button onClick={() => store.setState({ transform: [0, 0, 0.45] })}>缩小</button>
         <button onClick={() => store.setState({ transform: [0, 0, 0.6] })}>缩放至 60%</button>
         <button onClick={() => store.setState({ transform: [0, 0, 0.65] })}>缩放至 65%</button>
@@ -98,11 +113,34 @@ test("未选中图片在标题旁显示当前版本的备案状态，缩小后�
           data={{ kind: "image", label: "林夏主图", assetId, src: `/files/${assetId}.png` }}
         />
         <ImageCanvasNode id="empty" data={{ kind: "image", label: "空图片" }} />
+        <ImageCanvasNode
+          id="lonely"
+          data={{ kind: "image", label: "没连线", assetId: "103", src: "/files/103.png" }}
+        />
+        <ImageCanvasNode
+          id="kling-only"
+          data={{ kind: "image", label: "只连可灵", assetId: "104", src: "/files/104.png" }}
+        />
+        <ImageCanvasNode
+          id="default-model"
+          data={{ kind: "image", label: "连默认模型", assetId: "105", src: "/files/105.png" }}
+        />
       </>
     );
   }
   const view = await dom.mount(
-    <ReactFlowProvider>
+    <ReactFlowProvider
+      initialNodes={[
+        video("to-seedance", "seedance"),
+        video("to-kling", "kling"),
+        { ...video("to-default", "seedance"), data: { kind: "video", label: "默认" } },
+      ]}
+      initialEdges={[
+        link("e1", "picture", "to-seedance"),
+        link("e2", "kling-only", "to-kling"),
+        link("e3", "default-model", "to-default"),
+      ]}
+    >
       <TooltipProvider>
         <CanvasFilingProvider nodes={[]} locate={() => false}>
           <Example />
@@ -110,7 +148,9 @@ test("未选中图片在标题旁显示当前版本的备案状态，缩小后�
       </TooltipProvider>
     </ReactFlowProvider>,
   );
-  const status = () => view.container.querySelector('[aria-label="林夏主图"] [role="status"]');
+  const badge = (label: string) =>
+    view.container.querySelector<HTMLElement>(`[aria-label="${label}"] [role="status"]`);
+  const status = () => badge("林夏主图");
   const button = (text: string) =>
     [...view.container.querySelectorAll("button")].find((item) => item.textContent === text);
   try {
@@ -139,13 +179,23 @@ test("未选中图片在标题旁显示当前版本的备案状态，缩小后�
     expect(status()?.previousElementSibling?.textContent).toBe("林夏主图");
     expect(status()?.textContent).toBe("已备案");
     expect(view.container.querySelector('[aria-label="空图片"] [role="status"]')).toBeNull();
+    // 没有备案记录时只看相关性：没连线、只连不支持备案的模型都不出现，
+    // 没选模型的视频节点按清单第一个模型（可灵）算，同样不出现
+    expect(badge("没连线")).toBeNull();
+    expect(badge("只连可灵")).toBeNull();
+    expect(badge("连默认模型")).toBeNull();
     await dom.click(button("切换图片版本"));
+    // 连到支持备案的视频节点：出现，但弱化成无边框提示
     expect(status()?.textContent).toBe("未备案");
+    expect(status()?.dataset.state).toBe("missing");
+    expect(status()?.className).not.toContain("border");
+    // 弱化状态在低清档直接隐藏，不缩成图标
     await dom.click(button("缩小"));
-    // 清晰度档等缩放停下才切
     await dom.flush(300);
+    expect(status()).toBeNull();
+    await dom.click(button("切回已备案版本"));
     expect(status()?.querySelector("svg")).not.toBeNull();
-    expect(status()?.querySelector(".sr-only")?.textContent).toBe("未备案");
+    expect(status()?.querySelector(".sr-only")?.textContent).toBe("已备案");
     // 尺寸变量只写在徽标自己身上：写在画布根节点会被所有后代继承，
     // 每个缩放帧都要把整张画布几千个元素的样式重算一遍
     const carriers = () =>
@@ -166,6 +216,7 @@ test("未选中图片在标题旁显示当前版本的备案状态，缩小后�
   } finally {
     await view.unmount();
     request.mockRestore();
+    useModelsStore.setState({ byKind: {} });
     if (originalImage) Object.defineProperty(globalThis, "Image", originalImage);
     else Reflect.deleteProperty(globalThis, "Image");
     dom.restore();
@@ -367,10 +418,16 @@ test("首次读取失败时显示状态未知，重试成功后显示已备案�
     await import("@/components/canvas-editor/canvas-filing");
   const { ImageFilingBadge } = await import("@/components/canvas-editor/image-filing-badge");
   const { TooltipProvider } = await import("@/components/ui/tooltip");
+  const { useModelsStore } = await import("@/store/models");
   const { default: service } = await import("@/utils/requests/service");
+  useModelsStore.setState({ byKind: {} });
   const asset = { id: 101, kind: "image", url: "/files/101.png" };
   let fail = true;
   const get = spyOn(service, "get").mockImplementation(async (url) => {
+    if (url === "/models")
+      return [
+        { key: "seedance", kind: "video", label: "Seedance", supports_filing: true },
+      ] as never;
     if (url !== "/virtual-humans") return [] as never;
     if (fail) throw new Error("offline");
     return {
@@ -384,11 +441,22 @@ test("首次读取失败时显示状态未知，重试成功后显示已备案�
     return <button onClick={() => filing?.show()}>刷新备案</button>;
   }
   const view = await dom.mount(
-    <ReactFlowProvider>
+    <ReactFlowProvider
+      initialNodes={[
+        {
+          id: "video",
+          position: { x: 400, y: 0 },
+          data: { kind: "video", label: "视频", model: "seedance" },
+        },
+      ]}
+      initialEdges={[{ id: "edge", source: "picture", target: "video" }]}
+    >
       <TooltipProvider>
-        <ImageFilingBadge assetId="101" shortSide={324} />
+        <ImageFilingBadge nodeId="picture" assetId="101" shortSide={324} />
         <CanvasFilingProvider nodes={[]} locate={() => false}>
-          <ImageFilingBadge assetId="101" shortSide={324} />
+          <ImageFilingBadge nodeId="picture" assetId="101" shortSide={324} />
+          {/* 没连线的图片：读取失败也不提示状态未知 */}
+          <ImageFilingBadge nodeId="lonely" assetId="102" shortSide={324} />
           <Reload />
         </CanvasFilingProvider>
       </TooltipProvider>
@@ -408,6 +476,7 @@ test("首次读取失败时显示状态未知，重试成功后显示已备案�
   } finally {
     await view.unmount();
     get.mockRestore();
+    useModelsStore.setState({ byKind: {} });
     dom.restore();
   }
 });

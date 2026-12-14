@@ -132,4 +132,6 @@ export interface ModelInfo {
   pricing: Pricing;
   /** 模型能力：生成方式、参考素材、提示词上限与生成参数 */
   capabilities: Capabilities;
+  /** 视频模型生成时会走真人备案引用（方舟 / BytePlus 官方渠道且已启用备案）；不支持时后端不下发 */
+  supports_filing?: boolean;
 }

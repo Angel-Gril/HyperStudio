@@ -35,6 +35,31 @@ export function canvasImageFilingSummaries(humans: VirtualHumanDto[]) {
   return summaries;
 }
 
+/** 视频模型里哪些会走备案引用，以及节点没选模型时实际用的默认模型。 */
+export type FilingVideoModels = { supported: ReadonlySet<string>; fallback?: string };
+
+/**
+ * 从视频模型清单整理出备案相关的判断依据。
+ * @param models 视频模型清单（顺序即节点的默认模型顺序）
+ */
+export function filingVideoModels(
+  models: readonly { key: string; supports_filing?: boolean }[],
+): FilingVideoModels {
+  return {
+    supported: new Set(models.filter((model) => model.supports_filing).map((model) => model.key)),
+    fallback: models[0]?.key,
+  };
+}
+
+/**
+ * 视频节点实际使用的模型是否走备案引用：没选模型时按清单第一个算，和节点自己取默认模型的规则一致；
+ * 已下线的模型不在清单里，按不支持处理。
+ */
+export function nodeUsesFilingModel(model: string | undefined, spec: FilingVideoModels) {
+  const key = model ?? spec.fallback;
+  return key !== undefined && spec.supported.has(key);
+}
+
 export function canvasFilingRows(nodes: FlowNode[], humans: VirtualHumanDto[]) {
   const locations = new Map<string, string>();
   for (const node of nodes) {
