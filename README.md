@@ -24,6 +24,19 @@
 
 </div>
 
+## 赞助合作
+
+<table>
+  <tr>
+    <td><a href="https://grooroute.com/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
+    <td>
+      <strong>感谢 GrooRoute Pro 赞助连镜</strong><br />
+      GrooRoute Pro 提供文本和图片模型 API。<br />
+      <a href="https://grooroute.com/sign-up?aff=Rjxg"><strong>注册 GrooRoute Pro →</strong></a>
+    </td>
+  </tr>
+</table>
+
 ## 你能做什么
 
 ### 短剧工作室：把小说做成分集短剧
@@ -211,7 +224,7 @@ flowchart LR
   </tr>
 </table>
 
-## 支持与赞助
+## 请作者喝杯咖啡
 
 如果连镜对你有所帮助，欢迎用微信扫码请作者喝杯咖啡，支持项目的持续开发和维护。
 

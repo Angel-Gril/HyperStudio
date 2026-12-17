@@ -24,6 +24,19 @@ Import a novel, a set of product images, or just a passing thought.
 
 </div>
 
+## Sponsorship
+
+<table>
+  <tr>
+    <td><a href="https://grooroute.com/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
+    <td>
+      <strong>Thanks to GrooRoute Pro for sponsoring 连镜</strong><br />
+      GrooRoute Pro provides an API for text and image models.<br />
+      <a href="https://grooroute.com/sign-up?aff=Rjxg"><strong>Sign up for GrooRoute Pro →</strong></a>
+    </td>
+  </tr>
+</table>
+
 ## What you can do
 
 ### Drama Studio: turn a novel into a short drama
