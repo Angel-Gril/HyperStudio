@@ -19,6 +19,7 @@ func TestSystem_VersionHeaderMatchesConst(t *testing.T) {
 func TestSystem_SelfAwareness(t *testing.T) {
 	all := prompts.System("all")
 	for _, must := range []string{
+		"AI 剪辑工作室", "FireRed", "9:16",
 		"小镜",         // 自己的名字
 		"连镜",         // 产品名
 		"意义，在镜头之间",   // 产品理念，解释为什么连线和节点一样重要

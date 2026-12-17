@@ -23,6 +23,7 @@ import (
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/logger"
+	"video-canvas/internal/pkg/videoframe"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/storage"
@@ -74,10 +75,11 @@ type StoreRegistry interface {
 // AssetService 负责素材的上传、生成产物转存与读取。
 // 同时实现 provider.AssetStore（引擎 / 任务服务读取素材）与 provider.AssetSaver（worker 转存产物）。
 type AssetService struct {
-	repo   AssetRepo
-	stores StoreRegistry
-	cfg    config.Storage
-	now    func() time.Time
+	audioProbe *videoframe.Extractor
+	repo       AssetRepo
+	stores     StoreRegistry
+	cfg        config.Storage
+	now        func() time.Time
 
 	redirects            redirectCache         // /files 跳转的签名结果缓存
 	intents              UploadIntentRepo      // 浏览器直传的上传意图；没有开启直传能力时为 nil
@@ -139,7 +141,7 @@ var (
 
 // NewAssetService 创建素材服务。stores 按素材记录的 storage_id 解析存储，写入用当时的默认存储。
 func NewAssetService(repo AssetRepo, stores StoreRegistry, cfg config.Storage) *AssetService {
-	return &AssetService{repo: repo, stores: stores, cfg: cfg, now: time.Now, redirects: redirectCache{items: map[string]redirectItem{}}}
+	return &AssetService{audioProbe: videoframe.New(videoframe.Options{Protocols: "file", Timeout: 10 * time.Second, MaxConcurrent: 2}), repo: repo, stores: stores, cfg: cfg, now: time.Now, redirects: redirectCache{items: map[string]redirectItem{}}}
 }
 
 // UploadInput 是用户上传素材的入参。
@@ -543,6 +545,12 @@ func (s *AssetService) ingest(ctx context.Context, p assetIngest) (*model.Asset,
 
 	// 5. 探测元数据（宽高 / 时长）；探测失败不算错误，对应字段留 0
 	meta := probeAssetMeta(mime, f, n)
+	// MP3/WAV 没有 MP4 的时长字段。只探测本地临时文件，失败时保留原入库行为。
+	if kind == "audio" && meta.DurationMs == 0 && s.audioProbe != nil {
+		if duration, probeErr := s.audioProbe.Duration(ctx, f.Name()); probeErr == nil && duration < 1e9 {
+			meta.DurationMs = int64(duration*1000 + 0.5)
+		}
+	}
 
 	// 6. 取当前默认存储：本次写入、记录 storage_id、失败清理都用这一份，不会中途再取，
 	//    所以写入过程中管理员切换默认存储，也不会出现“文件在 A、记录指向 B”

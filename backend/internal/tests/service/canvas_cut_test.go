@@ -27,14 +27,57 @@ func (c cutCanvases) GetByID(context.Context, uint64, uint64) (*model.CanvasProj
 	return &model.CanvasProject{}, nil
 }
 
-type cutQueue struct{ submitted bool }
+type cutQueue struct {
+	submitted bool
+	ratio     string
+	tracks    json.RawMessage
+}
 
-func (q *cutQueue) SubmitCutExport(_ context.Context, user, canvas uint64, node string, _ json.RawMessage) (string, error) {
+func (q *cutQueue) SubmitCutExport(_ context.Context, user, canvas uint64, node, ratio string, tracks json.RawMessage) (string, error) {
 	q.submitted = user == 1 && canvas == 3 && node == "cut"
+	q.ratio, q.tracks = ratio, tracks
 	return "21", nil
 }
 func (q *cutQueue) CutExportStatus(context.Context, uint64, uint64, string) (*model.CanvasCutExportStatus, error) {
 	return nil, nil
+}
+
+type ratioProbe struct{ got string }
+
+func (probe *ratioProbe) ComposeTimeline(_ context.Context, _ videoframe.ComposePlan, ratio, _ string) error {
+	probe.got = ratio
+	return errors.New("记录画幅后停止")
+}
+
+func TestCanvasCutExportRatio(t *testing.T) {
+	tracks := json.RawMessage(`[{"id":"main","kind":"main","clips":[]},{"id":"caption","kind":"text","clips":[{"id":"c1","kind":"text","out_ms":1000,"text":"字幕","style":"subtitle","pos":"bottom","size":100}]}]`)
+	for _, tc := range []struct{ input, want string }{{"", "16:9"}, {"9:16", "9:16"}, {"1:1", "1:1"}, {"16:9", "16:9"}, {"0:1", ""}} {
+		t.Run("ratio="+strings.ReplaceAll(tc.input, ":", "x"), func(t *testing.T) {
+			probe := &ratioProbe{}
+			q := &cutQueue{}
+			svc := service.NewCanvasCutService(cutCanvases{}, nil, nil, probe)
+			req := model.CanvasCutExportReq{NodeID: "cut", Tracks: tracks, Ratio: tc.input}
+			_, err := svc.Submit(t.Context(), q, 1, 3, req)
+			if tc.want == "" {
+				var invalid *errcode.Error
+				if !errors.As(err, &invalid) || invalid.Code != errcode.ErrInvalidParams.Code || q.submitted {
+					t.Fatalf("非法比例不应入队: %v", err)
+				}
+				return
+			}
+			if err != nil || !q.submitted || q.ratio != tc.want {
+				t.Fatalf("导出画幅不符: %q %v", q.ratio, err)
+			}
+			// 模拟升级前已经排队的任务。
+			if tc.input == "" {
+				q.ratio = ""
+			}
+			_, err = svc.RenderCutExport(t.Context(), model.StudioRenderResult{UserID: 1}, q.ratio, q.tracks)
+			if probe.got != tc.want {
+				t.Fatalf("渲染画幅不符: %q %v", probe.got, err)
+			}
+		})
+	}
 }
 func TestCanvasCutExportSubmit(t *testing.T) {
 	req := model.CanvasCutExportReq{NodeID: "cut", Tracks: json.RawMessage(`[{"id":"main","kind":"main","clips":[]},{"id":"caption","kind":"text","clips":[{"id":"c1","kind":"text","out_ms":1000,"text":"你好","style":"subtitle","pos":"bottom","size":100}]}]`)}
@@ -78,6 +121,7 @@ type cutMediaStore struct {
 	audio string
 	probe string
 	row   *model.Asset
+	ref   model.StudioRenderResult
 
 	scheduled []*model.Asset // 登记成片后被安排预生成封面的素材
 }
@@ -100,17 +144,21 @@ func (s *cutMediaStore) Open(ctx context.Context, user, id uint64) (*provider.As
 	return &provider.AssetFile{Asset: asset, Body: f}, nil
 }
 func (s *cutMediaStore) PrepareDramaVideo(ctx context.Context, user uint64, path string) (*model.Asset, error) {
-	output, err := exec.CommandContext(ctx, s.probe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path).Output()
+	output, err := exec.CommandContext(ctx, s.probe, "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0", path).Output()
 	if err != nil {
 		return nil, err
 	}
-	if !strings.Contains(string(output), "video") || !strings.Contains(string(output), "audio") {
-		return nil, errors.New("缺少黑底视频流或混音流")
+	if !strings.Contains(string(output), "video,720,1280") || !strings.Contains(string(output), "audio") {
+		return nil, errors.New("缺少竖屏黑底视频流或混音流")
 	}
 	return &model.Asset{ID: 99, UserID: user, Kind: "video"}, nil
 }
 func (s *cutMediaStore) DiscardCopies(context.Context, []*model.Asset)    {}
 func (s *cutMediaStore) Create(_ context.Context, row *model.Asset) error { s.row = row; return nil }
+func (s *cutMediaStore) SaveRender(_ context.Context, ref model.StudioRenderResult, row *model.Asset) error {
+	s.row, s.ref = row, ref
+	return nil
+}
 func (s *cutMediaStore) ScheduleVariants(_ context.Context, asset *model.Asset) {
 	s.scheduled = append(s.scheduled, asset)
 }
@@ -135,11 +183,16 @@ func TestCanvasCutExportRendersAudioOnly(t *testing.T) {
 	if _, err := svc.Submit(t.Context(), &cutQueue{}, 2, 3, model.CanvasCutExportReq{NodeID: "cut", Tracks: tracks}); !errors.Is(err, errcode.ErrAssetNotFound) {
 		t.Fatalf("越权素材: %v", err)
 	}
-	id, err := svc.RenderCutExport(t.Context(), 1, tracks)
+	id, err := svc.RenderCutExport(t.Context(), model.StudioRenderResult{UserID: 1}, "9:16", tracks)
 	if err != nil || id != "99" || store.row == nil {
 		t.Fatalf("合成失败: id=%s, err=%v", id, err)
 	}
 	if len(store.scheduled) != 1 || store.scheduled[0] != store.row {
 		t.Fatalf("成片登记后应安排封面预生成：%v", store.scheduled)
+	}
+	ref := model.StudioRenderResult{UserID: 1, CanvasID: 3, JobID: 21}
+	id, err = svc.WithStudioDrafts(store).RenderCutExport(t.Context(), ref, "9:16", tracks)
+	if err != nil || id != "99" || store.ref != ref || len(store.scheduled) != 2 {
+		t.Fatalf("工作室成片未随素材登记任务引用: %s %+v %v", id, store.ref, err)
 	}
 }

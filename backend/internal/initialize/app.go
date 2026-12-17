@@ -42,6 +42,7 @@ import (
 	agentsvc "video-canvas/internal/service/agent"
 	"video-canvas/internal/stepkit"
 	"video-canvas/internal/storage"
+	"video-canvas/internal/studioplan"
 	"video-canvas/internal/updater"
 	"video-canvas/pkg/version"
 )
@@ -363,12 +364,20 @@ func NewApp(cfg *config.Config) (*App, error) {
 
 	// 生成任务队列（River）：任务调度、并发、重试之外的实例心跳与救回都交给它；业务处理仍是 worker。
 	// 入队和后台操作总是可用，是否在本实例执行任务由 ai.worker.enabled 决定（API-only 实例关闭它）。
-	canvasCutSvc := service.NewCanvasCutService(canvasProjectRepo, assetSvc, assetRepo, videoframe.New(videoframe.Options{Timeout: 30 * time.Minute}))
+	studioDraftRepo := repository.NewStudioDraftRepository(db)
+	canvasCutSvc := service.NewCanvasCutService(canvasProjectRepo, assetSvc, assetRepo, videoframe.New(videoframe.Options{Timeout: 30 * time.Minute})).WithStudioDrafts(studioDraftRepo)
 	archiveRepo := repository.NewCanvasArchiveRepository(db)
 	canvasShareSvc := service.NewCanvasShareService(canvasShares, assetSvc, canvasGuard).WithArchivePersistence(archiveRepo, nil).WithArchiveStore(assetSvc)
 	dramaImportRepo := repository.NewDramaCanvasImportRepository(db)
 	dramaImportSvc := service.NewDramaCanvasImportService(dramaImportRepo, cfg.JWT.Secret, assetSvc.FileURL)
-	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc, assetVariantSvc)
+	var director interface {
+		Plan(context.Context, studioplan.Input) (studioplan.Plan, error)
+	}
+	if key := os.Getenv("STUDIO_OPENAI_API_KEY"); key != "" {
+		director = studioplan.New(studioplan.Config{APIKey: key, BaseURL: os.Getenv("STUDIO_OPENAI_BASE_URL"), Model: os.Getenv("STUDIO_OPENAI_MODEL"), VoiceModel: os.Getenv("STUDIO_VOICE_MODEL")})
+	}
+	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", MaxConcurrent: 2})).WithProduction(assetSvc, canvasProjectSvc, canvasCutSvc)
+	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc, assetVariantSvc, studio)
 	if err != nil {
 		stopRunner(runnerStop)
 		closeRedis(rdb)
@@ -467,6 +476,8 @@ func NewApp(cfg *config.Config) (*App, error) {
 		CanvasOps:    handler.NewCanvasOpsHandler(canvasProjectSvc),
 		Storyboard:   handler.NewStoryboardHandler(storyboardSvc),
 		CanvasCut:    handler.NewCanvasCutHandler(canvasCutSvc, taskQueue),
+		StudioDraft:  handler.NewStudioDraftHandler(service.NewStudioDraftService(studioDraftRepo)),
+		Studio:       handler.NewStudioHandler(studio, taskQueue),
 		Conversation: handler.NewConversationHandler(service.NewConversationService(repository.NewConversationRepository(db), taskSvc)),
 		AgentSkill:   agenthandler.NewSkillHandler(skillSvc),
 		CLIDevice:    handler.NewCLIDeviceHandler(cliDeviceSvc),

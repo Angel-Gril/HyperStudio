@@ -97,6 +97,8 @@ export interface EditorTrack {
 
 /** 整条时间线；轨道按显示顺序排列：字幕 → 叠加 → 主轨 → 音频 */
 export interface EditorTimeline {
+  /** 保存画布剪辑的预览和导出画幅，旧画布沿用横屏。 */
+  ratio?: "16:9" | "9:16" | "1:1";
   /** 全部轨道，恰好一条主轨 */
   tracks: EditorTrack[];
 }
@@ -195,6 +197,8 @@ export interface ClipBadges {
 
 /** 编辑器对宿主的全部要求 */
 export interface TimelineEditorHost {
+  /** 素材 / 属性标签旁的宿主控件。编辑片段草稿时禁用。 */
+  toolbarExtra?: (disabled: boolean) => ReactNode;
   /** 解析一段用的素材 */
   resolve: (clip: EditorClip) => ClipMedia;
   /** 素材面板的标签 */

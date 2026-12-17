@@ -39,6 +39,12 @@
 
 ## 你能做什么
 
+### AI 剪辑工作室
+
+首页侧栏进入 `/studio`。选择主题、小说或授权参考片，使用 Astra 规划分镜、FireRed 检测切点、Popost 提取节奏、HyperFrames 生成动效。可选用站内模型补镜，也可将动效工程导入 OpenMotion。支持服务端自动出片、个人草稿、模板和多轨画布。
+
+本分支需要使用[工作室部署说明](docs/ai-editing-studio.md)与 [Compose 覆盖文件](docker-compose.studio.yml)从源码构建，原版发布镜像不含本分支功能。
+
 ### 短剧工作室：把小说做成分集短剧
 
 - 导入长剧本或小说，AI 研读后产出故事大纲和分集剧本。

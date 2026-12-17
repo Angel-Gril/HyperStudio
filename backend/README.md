@@ -90,6 +90,21 @@ docker compose logs agent plugin-runner | grep '<编号>'
 
 ## 接口
 
+### AI 剪辑工作室
+
+所有路由均需登录，操作按当前用户隔离。部署与输入上限详见[工作室手册](../docs/ai-editing-studio.md)。
+
+| 方法 | 路由 | 说明 |
+|---|---|---|
+| GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost 和 zip 开关。不会返回第三方凭据 |
+| POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
+| GET | `/api/v1/studio/jobs/:id` | 返回 pending、running、failed 或 succeeded。自动制作部分完成时 `result.warning` 提示待补环节，只有 `result.asset` 存在才表示已出片 |
+| GET / POST | `/api/v1/studio/drafts` | 列表返回 `items`，不含正文。创建传 `{title,data}`，其中 data 为不超过 2 MiB 的 JSON 对象 |
+| GET / PUT / DELETE | `/api/v1/studio/drafts/:id` | 更新使用 `{title,data,revision}`。删除携带 `?revision=`。版本冲突返回 409 |
+| POST / GET | `/api/v1/canvas/:id/cut/exports` 和 `/api/v1/canvas/:id/cut/exports/:jobId` | 提交 `{node_id,tracks,ratio}` 并按返回编号查询。16:9 为旧版默认值，可另选 9:16 或 1:1 |
+
+### 站内接口
+
 所有登录后的接口都经过 `JWTAuth` → `RequireActive`：账号被停用返回 403 / 53004，token 的 `token_version` 与用户当前值不符返回 401。用户状态走 Redis 缓存（`user:<id>`，无 Redis 直接查库），`RequireAdmin` / `RequireSuperAdmin` 的角色查询与它共用同一套。原先的 `GET /users`、`GET /users/:id` 已删除。
 
 | 方法                | 路径                                                  | 说明                                                                                                                                                                                                                                                                                                                                                                               |

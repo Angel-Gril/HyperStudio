@@ -35,13 +35,17 @@ func (e *Error) WithData(data any) *Error {
 
 // 通用错误 1xxxx
 var (
-	ErrInternal      = New(10000, "服务内部错误", http.StatusInternalServerError)
-	ErrInvalidParams = New(10001, "参数错误", http.StatusBadRequest)
-	ErrNotFound      = New(10002, "资源不存在", http.StatusNotFound)
-	ErrUnauthorized  = New(10003, "未登录或登录已过期", http.StatusUnauthorized)
-	ErrForbidden     = New(10004, "没有权限", http.StatusForbidden)
-	ErrTooManyReqs   = New(10005, "请求过于频繁", http.StatusTooManyRequests)
-	ErrTokenExpired  = New(10006, "登录已过期，请重新登录", http.StatusUnauthorized)
+	ErrInternal            = New(10000, "服务内部错误", http.StatusInternalServerError)
+	ErrStudioDraftNotFound = New(69003, "剪辑草稿不存在", http.StatusNotFound)
+	ErrStudioDraftConflict = New(69004, "剪辑草稿已变更，请刷新后重试", http.StatusConflict)
+	ErrStudioUnavailable   = New(69001, "剪辑引擎暂不可用", http.StatusServiceUnavailable)
+	ErrStudioNotFound      = New(69002, "剪辑任务不存在", http.StatusNotFound)
+	ErrInvalidParams       = New(10001, "参数错误", http.StatusBadRequest)
+	ErrNotFound            = New(10002, "资源不存在", http.StatusNotFound)
+	ErrUnauthorized        = New(10003, "未登录或登录已过期", http.StatusUnauthorized)
+	ErrForbidden           = New(10004, "没有权限", http.StatusForbidden)
+	ErrTooManyReqs         = New(10005, "请求过于频繁", http.StatusTooManyRequests)
+	ErrTokenExpired        = New(10006, "登录已过期，请重新登录", http.StatusUnauthorized)
 )
 
 // 用户模块 2xxxx

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNodeConnections, useNodesData, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
 import { getAsset } from "@/api/asset";
@@ -11,9 +11,10 @@ import {
   type EditorTimeline,
   type TimelineEditorHost,
 } from "@/components/timeline-editor";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { canvasTab, type CanvasMedia } from "@/pages/drama/workspace/final/host";
 import { canonicalStructuredValue } from "@/utils/canvas/collaboration-graph";
-import { cutClip, cutMediaForCanvas } from "@/utils/canvas/cut-timeline";
+import { cutClip, cutMediaForCanvas, cutRatio } from "@/utils/canvas/cut-timeline";
 import type { CanvasNode } from "@/types";
 
 /** 只有打开工作台时才订阅相连的素材。时间线存回节点，随画布的乐观锁和本地草稿一起保存。 */
@@ -51,6 +52,16 @@ export default function CutWorkspace({
       editable.current = false;
     };
   }, [readOnly, active]);
+  const change = useCallback(
+    (next: EditorTimeline) => {
+      if (!editable.current) return;
+      setHistory((prev) => pushHistory(prev, timeline));
+      expectedTimeline.current = next;
+      updateNodeData(id, { timeline: next });
+    },
+    [id, timeline, updateNodeData],
+  );
+  const ratio = cutRatio(timeline);
   const host = useMemo<TimelineEditorHost>(() => {
     const media = new Map<string, CanvasMedia>();
     for (const { data } of sources) {
@@ -71,6 +82,28 @@ export default function CutWorkspace({
       }
     const tab = canvasTab([...media.values()], used);
     return {
+      toolbarExtra: (disabled) => (
+        <Select<NonNullable<EditorTimeline["ratio"]>>
+          value={ratio}
+          disabled={disabled}
+          onValueChange={(value) => {
+            if (value && value !== ratio) change({ ...timeline, ratio: value });
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label={`剪辑画幅 ${ratio}`}
+            className="rounded-full px-2 text-xs tabular-nums"
+          >
+            {ratio}
+          </SelectTrigger>
+          <SelectContent className="tabular-nums">
+            <SelectItem value="16:9">16:9 横屏</SelectItem>
+            <SelectItem value="9:16">9:16 竖屏</SelectItem>
+            <SelectItem value="1:1">1:1 方形</SelectItem>
+          </SelectContent>
+        </Select>
+      ),
       resolve: (clip) => {
         const host = clip.host as { followNodeId?: string } | null;
         const source = host?.followNodeId
@@ -92,7 +125,7 @@ export default function CutWorkspace({
         }
       },
     };
-  }, [sources, timeline]);
+  }, [sources, timeline, change, ratio]);
   const moveHistory = (redo: boolean) => {
     if (!editable.current) return;
     const next = (redo ? redoHistory : undoHistory)(history, timeline);
@@ -108,15 +141,10 @@ export default function CutWorkspace({
         <TimelineEditor
           timeline={timeline}
           readOnly={readOnly}
-          ratio="16:9"
+          ratio={ratio}
           layoutId="canvas-cut"
           host={host}
-          onChange={(next) => {
-            if (!editable.current) return;
-            setHistory((prev) => pushHistory(prev, timeline));
-            expectedTimeline.current = next;
-            updateNodeData(id, { timeline: next });
-          }}
+          onChange={change}
           history={{
             canUndo: !!history.past.length,
             canRedo: !!history.future.length,

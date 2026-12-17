@@ -1,5 +1,5 @@
 import { VolumeX } from "lucide-react";
-import { useEffect, useRef, type Ref } from "react";
+import { useEffect, useRef } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -32,7 +32,6 @@ export function PreviewScreen({
   bindImage,
   register,
   ratio,
-  screenEl,
 }: {
   timeline: EditorTimeline;
   /** 主轨的播放项 */
@@ -53,8 +52,6 @@ export function PreviewScreen({
   register: PlayerApi["register"];
   /** CSS aspect-ratio，如 9/16 */
   ratio: string;
-  /** 画面容器的 ref，全屏用 */
-  screenEl: Ref<HTMLDivElement>;
 }) {
   const item = items[mainIndex];
   const kind = item ? kindOf(item) : null;
@@ -62,9 +59,13 @@ export function PreviewScreen({
 
   return (
     <div
-      ref={screenEl}
-      style={{ aspectRatio: ratio, containerType: "inline-size" }}
-      className="relative h-full max-h-full max-w-full overflow-hidden rounded-xl bg-black shadow-[0_30px_60px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/10"
+      style={{
+        aspectRatio: ratio,
+        /** 在窄分栏和全屏下同时受可用宽高约束，保持字幕、叠加画面和成片的位置一致。 */
+        width: `min(100cqw, 100cqh * ${ratio})`,
+        containerType: "inline-size",
+      }}
+      className="relative overflow-hidden rounded-xl bg-black shadow-[0_30px_60px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/10"
     >
       {([0, 1] as const).map((slot) => (
         <video

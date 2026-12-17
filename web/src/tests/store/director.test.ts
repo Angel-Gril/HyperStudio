@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useDirectorStore } from "@/store/director";
 import type { DirectorScene } from "@/types";
@@ -20,6 +20,9 @@ beforeEach(() => {
   store().reset();
   store().open("node1", scene());
 });
+
+/** 同进程后续画布测试不应继承已经打开的 3D 导演台。 */
+afterEach(() => store().reset());
 
 describe("打开与关闭", () => {
   test("打开时带上场景，播放头在 0、没有选中", () => {

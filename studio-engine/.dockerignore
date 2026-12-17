@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!*.mjs
+!*.py
+!test/
+!test/*.mjs
+!README.md

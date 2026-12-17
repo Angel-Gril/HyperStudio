@@ -78,6 +78,8 @@ describe("预览", () => {
     expect(html).toContain('aria-label="主轨静音"');
     expect(html).toContain('aria-label="全屏"');
     expect(html).toContain("aspect-ratio:9/16");
+    expect(html).toContain("container-type:size");
+    expect(html).toContain("width:min(100cqw, 100cqh * 9/16)");
   });
 
   test("播放中按钮变暂停；主轨已静音显示取消；只读禁用静音按钮", () => {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -278,7 +279,12 @@ func TestComposeTimeline_SubtitleBurnedInOnlyWhileShown(t *testing.T) {
 	needASS(t)
 	dir := t.TempDir()
 	video := silentVideo(t, dir, "black", "320x240", "4")
-	dst := filepath.Join(dir, "final.mp4")
+	// 工作目录含空格、单引号和滤镜图分隔符，在 Windows 上还包含盘符。
+	exportDir := filepath.Join(dir, "editor's work [v1], test")
+	if err := os.Mkdir(exportDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(exportDir, "final.mp4")
 	plan := videoframe.ComposePlan{
 		Main: []videoframe.ComposeClip{{Path: video, OutMS: 4000}},
 		Texts: []videoframe.ComposeText{
@@ -365,20 +371,35 @@ func TestBuildASS_TimingPositionAndEscaping(t *testing.T) {
 	}
 }
 
+// TestMain 只在回退测试启动的子进程内模拟旧版 ffmpeg，无需可执行 shell 脚本。
+func TestMain(m *testing.M) {
+	if os.Getenv("VC_TEST_FFMPEG_LEGACY") != "1" {
+		os.Exit(m.Run())
+	}
+	if slices.Contains(os.Args[1:], "-/filter_complex") {
+		_, _ = os.Stderr.WriteString("Unrecognized option '/filter_complex'.\n")
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	cmd := exec.CommandContext(ctx, "ffmpeg", os.Args[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	err := cmd.Run()
+	cancel()
+	if err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
 // 旧版 ffmpeg（如 alpine 的 6.x）不认识 -/filter_complex：应自动退回带内联滤镜图的 -filter_complex，合成结果不变。
 func TestComposeTimeline_FallsBackToFilterComplexScript(t *testing.T) {
 	needFFmpeg(t)
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	wrapper, err := os.Executable()
 	if err != nil {
-		t.Skip("没有 ffmpeg")
-	}
-	dir := t.TempDir()
-	// 包装脚本：遇到 -/filter_complex 就按旧版报「不认识的选项」，其余原样交给真 ffmpeg。
-	wrapper := filepath.Join(dir, "ffmpeg6")
-	script := "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = \"-/filter_complex\" ]; then echo \"Unrecognized option '/filter_complex'.\" >&2; exit 1; fi\ndone\nexec " + ffmpegPath + " \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	dir := t.TempDir()
+	t.Setenv("VC_TEST_FFMPEG_LEGACY", "1")
 	e := videoframe.New(videoframe.Options{FFmpegPath: wrapper, Timeout: time.Minute})
 	video := silentVideo(t, dir, "red", "320x240", "2")
 	green := composeImage(t, dir, "green", "200x200")

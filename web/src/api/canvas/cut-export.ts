@@ -1,12 +1,14 @@
 import { toTrackBody } from "@/api/drama/timeline";
 import type { DramaClipHost } from "@/api/drama/type";
 import type { EditorTimeline } from "@/components/timeline-editor/types";
+import { cutRatio } from "@/utils/canvas/cut-timeline";
 import service from "@/utils/requests/service";
 
 /** 复用多轨请求格式，只发送时间线字段与素材编号。 */
 export function cutExportBody(nodeId: string, timeline: EditorTimeline) {
   return {
     node_id: nodeId,
+    ratio: cutRatio(timeline),
     tracks: timeline.tracks.map((track) =>
       toTrackBody({
         ...track,

@@ -49,7 +49,11 @@ export function Preview({
       data-tour="preview"
       className="bg-chrome ring-chrome-border relative flex size-full min-w-0 flex-col rounded-2xl ring-1 ring-inset [corner-shape:squircle]"
     >
-      <div className="grid min-h-0 flex-1 place-items-center px-3 pt-4 pb-2">
+      <div
+        ref={screen}
+        style={{ containerType: "size" }}
+        className="grid min-h-0 flex-1 place-items-center px-3 pt-4 pb-2 fullscreen:bg-black fullscreen:p-0"
+      >
         {empty ? (
           <div className="flex flex-col items-center gap-3 text-center">
             <span className="bg-muted text-muted-foreground grid size-14 place-items-center rounded-[18px]">
@@ -74,7 +78,6 @@ export function Preview({
             bindImage={player.bindImage}
             register={player.register}
             ratio={ratio}
-            screenEl={screen}
           />
         )}
       </div>

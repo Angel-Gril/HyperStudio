@@ -1,0 +1,45 @@
+# 与 docker-compose.yml 叠加使用。保持原部署的项目名、数据卷、账户和存储。
+services:
+  backend:
+    image: video-canvas-studio-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      STUDIO_USER_IDS: ${STUDIO_USER_IDS:-}
+      STUDIO_ENGINE_URL: http://studio-engine:8098
+      STUDIO_ENGINE_TOKEN: ${STUDIO_ENGINE_TOKEN:?STUDIO_ENGINE_TOKEN is required}
+      STUDIO_OPENAI_API_KEY: ${STUDIO_OPENAI_API_KEY:-}
+      STUDIO_OPENAI_BASE_URL: ${STUDIO_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      STUDIO_OPENAI_MODEL: ${STUDIO_OPENAI_MODEL:-gpt-6.3-astra}
+      STUDIO_VOICE_MODEL: ${STUDIO_VOICE_MODEL:-gpt-4o-mini-tts}
+    pull_policy: build
+  plugin-runner:
+    image: video-canvas-studio-backend:local
+    pull_policy: never
+  web:
+    image: video-canvas-studio-web:local
+    build: ./web
+    pull_policy: build
+  agent:
+    image: video-canvas-studio-agent:local
+    build: ./agent
+    pull_policy: build
+  studio-engine:
+    build:
+      context: ./studio-engine
+      target: ${STUDIO_ENGINE_TARGET:-firered}
+    environment:
+      STUDIO_ENGINE_TOKEN: ${STUDIO_ENGINE_TOKEN:?STUDIO_ENGINE_TOKEN is required}
+      STUDIO_ENGINE_CONCURRENCY: ${STUDIO_ENGINE_CONCURRENCY:-2}
+      OPENMOTION_URL: ${OPENMOTION_URL:-}
+      OPENMOTION_TOKEN: ${OPENMOTION_TOKEN:-}
+    restart: unless-stopped
+    shm_size: 1gb
+    mem_limit: ${STUDIO_ENGINE_MEMORY:-6g}
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"

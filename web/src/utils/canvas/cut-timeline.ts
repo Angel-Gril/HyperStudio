@@ -15,6 +15,11 @@ type CutClipHost = {
 
 export const cutClipHost = (clip: EditorClip) => clip.host as CutClipHost | null;
 
+/** 旧项目没有保存画幅。对导入文件中未知的值也按横屏预览与导出。 */
+export function cutRatio({ ratio }: EditorTimeline) {
+  return ratio === "9:16" || ratio === "1:1" ? ratio : "16:9";
+}
+
 function adoptedCutOutput(source?: CanvasNodeData) {
   if (source) return readOutputs(source).find((item) => item.id === activeOutputIdOf(source));
 }
@@ -43,7 +48,7 @@ export function resolveCutExportTimeline(
     }
     tracks.push({ ...track, clips });
   }
-  return { tracks };
+  return { ...timeline, tracks };
 }
 
 /** 放上轨时保存素材引用和时长，断开来源节点后仍能继续剪。 */

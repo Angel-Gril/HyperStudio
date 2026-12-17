@@ -182,7 +182,7 @@ export function TimelineEditor({
       data-tour="media"
       className="bg-chrome ring-chrome-border flex size-full min-h-0 flex-col rounded-2xl ring-1 ring-inset [corner-shape:squircle]"
     >
-      <div className="px-3 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-1 px-3 pt-3">
         <div role="tablist" className="bg-chrome-hover inline-flex gap-0.5 rounded-full p-0.5">
           {(
             [
@@ -208,6 +208,7 @@ export function TimelineEditor({
             </button>
           ))}
         </div>
+        {host.toolbarExtra?.(readOnly || !!draft)}
       </div>
       {comparison && (
         <div

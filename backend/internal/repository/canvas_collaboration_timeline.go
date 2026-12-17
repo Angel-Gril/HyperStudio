@@ -5,12 +5,19 @@ import (
 	"slices"
 
 	"video-canvas/internal/drama"
+	"video-canvas/internal/model"
 )
 
 // validCollaborationTimeline 校验协作提交的剪辑轨道及片段结构。
 func validCollaborationTimeline(timeline collaborationObject) bool {
 	const trackLimit = 1 + drama.MaxOverlayTracks + drama.MaxTextTracks + drama.MaxAudioTracks
-	return collaborationObjectFields(timeline, "", "", "", "tracks") &&
+	if ratio, exists := timeline["ratio"]; exists {
+		text, ok := ratio.(string)
+		if !ok || !model.ValidCanvasCutRatio(text) {
+			return false
+		}
+	}
+	return collaborationObjectFields(timeline, "ratio", "", "", "tracks") &&
 		collaborationObjects(timeline["tracks"], trackLimit, validCollaborationTimelineTrack)
 }
 

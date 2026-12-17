@@ -1,0 +1,314 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { ApiError } from "@/utils/requests/request";
+import { getAsset } from "@/api/asset";
+import { createCanvas } from "@/api/canvas";
+import { exportCanvasCut, getCutExport } from "@/api/canvas/cut-export";
+import {
+  capabilities,
+  getDraft,
+  getJob,
+  listDrafts,
+  saveDraft,
+  submitJob,
+  type Capabilities,
+  type Draft,
+} from "@/api/studio";
+import {
+  applyResult,
+  blankProject,
+  buildEdit,
+  fromTemplate,
+  lengthOf,
+  makeTemplate,
+  type Action,
+  type Project,
+} from "./project";
+
+function downloadArchive(data: unknown) {
+  const raw = atob((data as { zip: string }).zip);
+  const url = URL.createObjectURL(
+    new Blob([Uint8Array.from(raw, (c) => c.charCodeAt(0))], { type: "application/zip" }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "motion-project.zip";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+/** 每次提交记录任务编号；重新打开草稿时恢复轮询，不重复提交。 */
+export function useProject() {
+  const [p, setProject] = useState(blankProject);
+  const [draft, setDraft] = useState<Draft>();
+  const [list, setList] = useState<Omit<Draft, "data">[]>([]);
+  const [caps, setCaps] = useState<Capabilities>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [settling, setSettling] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const current = useRef<Draft | undefined>(undefined);
+  const pending = p.job || p.renders.find((v) => v.job && !v.asset && !v.error);
+  const locked = busy || !!pending;
+  const dirty = draft ? draft.data !== p : JSON.stringify(p) !== JSON.stringify(blankProject());
+  const update = (patch: Partial<Project>) => setProject((v) => ({ ...v, ...patch }));
+  const select = useCallback((d?: Draft) => {
+    current.current = d;
+    setDraft(d);
+    setProject(d?.data ?? blankProject());
+    setError("");
+  }, []);
+  const remember = useCallback((d: Draft) => {
+    const { id, title, revision, updated_at } = d;
+    setList((l) => [{ id, title, revision, updated_at }, ...l.filter((x) => x.id !== d.id)]);
+  }, []);
+  const save = useCallback(
+    async (data: Project) => {
+      const d = await saveDraft(data, current.current);
+      remember(d);
+      select(d);
+      return d;
+    },
+    [remember, select],
+  );
+  useEffect(() => {
+    void capabilities()
+      .then(setCaps)
+      .catch(() => setError("无法获取引擎状态，可继续手动编排"));
+    void listDrafts()
+      .then((v) => setList(v.items ?? []))
+      .catch(() => setError("草稿列表读取失败"));
+  }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const run = async (fn: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const switchTo = (id: string) =>
+    run(async () => {
+      if (dirty) await save(p);
+      if (!id) {
+        select();
+        return;
+      }
+      const d = await getDraft(id);
+      if (
+        d.data.version !== 1 ||
+        !Array.isArray(d.data.plan?.shots) ||
+        !Array.isArray(d.data.assets) ||
+        !Array.isArray(d.data.renders)
+      )
+        throw Error("此工程版本暂不兼容");
+      select(d);
+    });
+  const template = () =>
+    run(async () => {
+      if (!p.plan.shots.length) throw Error("请先编排镜头");
+      const data = fromTemplate(makeTemplate(p));
+      data.title = ("模板 · " + p.title).slice(0, 120);
+      remember(await saveDraft(data));
+      toast.success("模板已存入个人草稿，打开后可另存为副本");
+    });
+  const duplicate = () =>
+    run(async () => {
+      const d = await saveDraft({
+        ...p,
+        title: (p.title + " · 副本").slice(0, 120),
+        job: undefined,
+        renders: [],
+      });
+      remember(d);
+      select(d);
+    });
+  const start = (action: Action, index = 0, voice = "alloy") =>
+    run(async () => {
+      if (pending) return;
+      const shot = p.plan.shots[index];
+      let body: Record<string, unknown> = { action };
+      if (action === "plan" || action === "produce") {
+        const assets = p.assets.filter((a) => a.kind !== "audio");
+        if (assets.length > 24) throw Error("单次规划最多使用 24 份画面素材，请移除多余素材");
+        body = {
+          action,
+          ...(action === "produce"
+            ? {
+                name: p.title,
+                voice,
+                voice_id: voice ? 0 : Number(p.voice),
+                music_id: Number(p.music),
+                mute: p.mute,
+              }
+            : {}),
+          mode: p.mode,
+          topic: p.topic,
+          notes: p.notes,
+          ratio: p.ratio,
+          duration_ms: Math.round(p.seconds * 1000),
+          asset_ids: assets.map((a) => Number(a.id)),
+          reference_id: p.mode === "reference" ? Number(p.reference?.id ?? 0) : 0,
+        };
+      } else if (action === "speech") {
+        const topic =
+          p.plan.shots
+            .map((s) => s.voiceover)
+            .filter(Boolean)
+            .join("。") || p.plan.script;
+        if (!topic.trim() || [...topic].length > 2000)
+          throw Error("配音需要 1 至 2000 字旁白或脚本");
+        body = { action, topic, voice };
+      } else if (action === "popost" || action === "firered") {
+        body = { action, reference_id: Number(p.reference?.id) };
+      } else {
+        if (!shot.title.trim() || lengthOf(shot) < 500 || lengthOf(shot) > 60000)
+          throw Error("请填写动效标题，单段需为 0.5 至 60 秒");
+        body = {
+          action,
+          title: shot.title,
+          subtitle: "",
+          style: shot.style,
+          accent: shot.accent,
+          ratio: p.ratio,
+          duration_ms: lengthOf(shot),
+        };
+      }
+      await save(p);
+      const { job_id } = await submitJob(body);
+      const data = { ...p, job: { id: job_id, action, index } };
+      setProject(data);
+      await save(data);
+    });
+  const render = (exportNow: boolean) =>
+    run(async () => {
+      if (pending) return;
+      const { graph, timeline } = buildEdit(p);
+      await save(p);
+      const canvas = await createCanvas({ title: p.title + " · 剪辑", graph });
+      const next = { ...p, renders: [{ canvas: canvas.id }, ...p.renders].slice(0, 30) };
+      setProject(next);
+      await save(next);
+      if (!exportNow) {
+        toast.success("已创建多轨画布");
+        return;
+      }
+      const job = await exportCanvasCut(canvas.id, "studio-cut", timeline);
+      const data = { ...next, renders: [{ canvas: canvas.id, job }, ...p.renders].slice(0, 30) };
+      setProject(data);
+      await save(data);
+    });
+  useEffect(() => {
+    if (!pending || busy) return;
+    const ctl = new AbortController();
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        let next: Project | undefined;
+        let failure = "";
+        if (p.job) {
+          const state = await getJob(p.job.id, ctl.signal).catch((e) => {
+            if (e instanceof ApiError && e.status === 404)
+              return { status: "expired", message: "后台记录已到期", result: undefined };
+            throw e;
+          });
+          if (ctl.signal.aborted) return;
+          if (state.status === "succeeded") {
+            if (p.job.action === "produce")
+              failure = (state.result as { warning?: string }).warning ?? "";
+            if (p.job.action === "archive") downloadArchive(state.result);
+            next = applyResult(p, p.job, state.result);
+          } else if (state.status === "expired") {
+            const record = p.completedProduction;
+            const recovered =
+              record?.resultId && p.job.id === record.job
+                ? { ...record, asset: await getAsset(record.resultId) }
+                : null;
+            next = {
+              ...p,
+              job: undefined,
+              completedProduction: undefined,
+              renders: recovered ? [recovered, ...p.renders] : p.renders,
+            };
+            failure = recovered
+              ? "已恢复自动制作的画布和成片，原规划记录已过期。"
+              : "后台记录已过期，已保留原草稿。";
+          } else if (state.status === "failed") {
+            failure = state.message || "后台任务失败";
+            next = { ...p, job: undefined };
+          }
+        } else {
+          const r = p.renders.find((x) => x.job && !x.asset && !x.error);
+          if (!r?.job) return;
+          const state = r.resultId
+            ? { status: "succeeded", asset_id: r.resultId }
+            : await getCutExport(r.canvas, r.job, ctl.signal);
+          if (state.status === "succeeded" && state.asset_id) {
+            const asset = await getAsset(state.asset_id);
+            next = { ...p, renders: p.renders.map((v) => (v === r ? { ...r, asset } : v)) };
+          } else if (state.status === "failed") {
+            failure = "合成失败，已保留可编辑画布";
+            next = {
+              ...p,
+              renders: p.renders.map((v) => (v === r ? { ...r, error: failure } : v)),
+            };
+          }
+        }
+        if (ctl.signal.aborted) return;
+        if (!next) {
+          timer = window.setTimeout(poll, 2200);
+          return;
+        }
+        setSettling(true);
+        const saved = await saveDraft(next, current.current);
+        if (ctl.signal.aborted) return;
+        remember(saved);
+        select(saved);
+        if (failure) setError(failure);
+        else toast.success("后台任务完成，结果已写入草稿");
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(e instanceof Error ? e.message : "查询失败，请重试");
+      } finally {
+        if (!ctl.signal.aborted) setSettling(false);
+      }
+    };
+    timer = window.setTimeout(poll, 450);
+    return () => {
+      ctl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [p, pending, busy, retry, remember, select]);
+  return {
+    p,
+    update,
+    draft,
+    list,
+    locked,
+    busy: busy || settling,
+    dirty,
+    error,
+    setError,
+    caps,
+    run,
+    start,
+    render,
+    save: () => run(() => save(p)),
+    switchTo,
+    template,
+    duplicate,
+    retry: () => {
+      setError("");
+      setRetry((i) => i + 1);
+    },
+  };
+}

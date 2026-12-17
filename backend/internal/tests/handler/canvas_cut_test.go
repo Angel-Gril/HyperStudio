@@ -26,7 +26,7 @@ func (cutHandlerService) Submit(_ context.Context, _ service.CanvasCutQueue, use
 	}
 	return "21", nil
 }
-func (cutHandlerService) SubmitCutExport(context.Context, uint64, uint64, string, json.RawMessage) (string, error) {
+func (cutHandlerService) SubmitCutExport(context.Context, uint64, uint64, string, string, json.RawMessage) (string, error) {
 	return "", nil
 }
 func (cutHandlerService) CutExportStatus(_ context.Context, user, id uint64, job string) (*model.CanvasCutExportStatus, error) {
@@ -49,6 +49,9 @@ func TestCanvasCutHandler(t *testing.T) {
 		result             string
 	}{
 		{http.MethodPost, path, `{"node_id":"cut","tracks":[]}`, http.StatusAccepted, `"job_id":"21"`},
+		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"9:16"}`, http.StatusAccepted, `"job_id":"21"`},
+		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"1:1"}`, http.StatusAccepted, `"job_id":"21"`},
+		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"1:99999"}`, http.StatusBadRequest, `"code":10001`},
 		{http.MethodPost, path, `{}`, http.StatusBadRequest, `"code":10001`},
 		{http.MethodPost, path, `{"node_id":"other","tracks":[]}`, http.StatusNotFound, ""},
 		{http.MethodGet, path + "/21", "", http.StatusOK, `"asset_id":"99"`},

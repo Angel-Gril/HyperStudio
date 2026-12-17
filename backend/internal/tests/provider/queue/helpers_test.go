@@ -217,6 +217,7 @@ type rig struct {
 }
 
 type rigOpts struct {
+	studio      queue.StudioHandler
 	userLimit   int
 	submitDelay time.Duration
 	conc        int                         // 并发；缺省 8
@@ -250,6 +251,7 @@ func newRig(t *testing.T, db *gorm.DB, o rigOpts) *rig {
 	rt, err := queue.New(queue.Config{
 		DB: sqlDB, Store: &dbStore{repo: repo, userLimit: o.userLimit}, Handler: h, Settings: settings, Repo: rtRepo,
 		Enabled: true, HardCap: 16,
+		Studio:        o.studio,
 		StepTrial:     o.stepTrial,
 		Marketing:     o.marketing,
 		AssetVariants: o.variants,

@@ -80,6 +80,7 @@ type Config struct {
 	StoryboardSplit   StoryboardSplitHandler
 	CanvasCompose     CanvasComposeHandler
 	CanvasCut         CanvasCutHandler
+	Studio            StudioHandler
 	DramaCanvasImport DramaCanvasImportHandler
 	CanvasArchive     CanvasArchiveHandler
 	AssetVariants     AssetVariantHandler
@@ -194,6 +195,10 @@ func New(cfg Config) (*Runtime, error) {
 		if cfg.CanvasCompose != nil {
 			AddWorker(workers, &canvasComposeWorker{rt: rt})
 			rc.Queues[canvasComposeQueue] = river.QueueConfig{MaxWorkers: min(hardCap, 2)}
+		}
+		if cfg.Studio != nil {
+			AddWorker(workers, &studioWorker{rt: rt})
+			rc.Queues[studioQueue] = river.QueueConfig{MaxWorkers: min(2, hardCap)}
 		}
 		if cfg.CanvasCut != nil {
 			AddWorker(workers, &canvasCutWorker{rt: rt})

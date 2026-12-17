@@ -2,6 +2,7 @@ package videoframe
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -162,5 +163,9 @@ func (g graphSpec) audioLines() []string {
 // clampPct 把百分比夹到 0–100。
 func clampPct(v int) int { return min(max(v, 0), 100) }
 
-// escapeQuoted 转义放进滤镜图单引号里的文本：只有单引号需要处理。
-func escapeQuoted(s string) string { return strings.ReplaceAll(s, "'", `'\''`) }
+// escapeQuoted 先转义 ass 选项值里的冒号（如 Windows 盘符）、反斜杠和单引号，
+// 再保护包裹它的滤镜图单引号。Windows 分隔符改用斜杠，Unix 文件名中的反斜杠保留。
+func escapeQuoted(path string) string {
+	value := strings.NewReplacer(`\`, `\\`, ":", `\:`, "'", `\'`).Replace(filepath.ToSlash(path))
+	return strings.ReplaceAll(value, "'", `'\''`)
+}

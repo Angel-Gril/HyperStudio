@@ -1,10 +1,57 @@
 import { expect, test } from "bun:test";
 import { emptyTimeline, textClip } from "@/components/timeline-editor/model";
+import {
+  emptyHistory,
+  pushHistory,
+  undoHistory,
+  redoHistory,
+} from "@/components/timeline-editor/history";
+import type { EditorTimeline } from "@/components/timeline-editor/types";
 import { cutExportBody } from "@/api/canvas/cut-export";
 import { canLinkNodes } from "@/utils/canvas/link-rule";
 import { deserializeGraph, serializeGraph } from "@/utils/canvas/canvas-persistence";
 import { placeCutExport } from "@/utils/canvas/cut-export";
+import { resolveCutExportTimeline, cutRatio } from "@/utils/canvas/cut-timeline";
 import type { CanvasNode } from "@/types";
+
+test("撤销画幅回到原工程，重做不丢字幕和导出画幅", () => {
+  const timeline = emptyTimeline();
+  timeline.tracks[0].clips = [textClip(0)];
+  const history = pushHistory(emptyHistory<EditorTimeline>(), timeline);
+  const undone = undoHistory(history, { ...timeline, ratio: "9:16" });
+  if (!undone) throw Error("未记录切换前的时间线");
+  expect(cutRatio(undone.value)).toBe("16:9");
+  const redone = redoHistory(undone.history, undone.value);
+  if (!redone) throw Error("缺少重做");
+  expect(cutExportBody("cut", redone.value).ratio).toBe("9:16");
+  expect(redone.value.tracks).toEqual(timeline.tracks);
+});
+
+test("剪辑画幅随画布保存，解析采用版本和导出时沿用该画幅，旧工程保持横屏", () => {
+  expect(cutExportBody("cut", emptyTimeline()).ratio).toBe("16:9");
+  for (const ratio of ["9:16", "1:1", "16:9"] as const) {
+    const timeline = { ...emptyTimeline(), ratio };
+    timeline.tracks[0].clips = [textClip(0)];
+    const graph = serializeGraph(
+      [
+        {
+          id: "cut",
+          type: "canvas",
+          position: { x: 0, y: 0 },
+          data: { kind: "cut", label: "剪辑", timeline },
+        },
+      ],
+      [],
+      { x: 0, y: 0, zoom: 1 },
+    );
+    const node = deserializeGraph(graph).nodes[0];
+    if (node.type !== "canvas" || !node.data.timeline) throw new Error("缺少剪辑时间线");
+    expect(node.data.timeline.ratio).toBe(ratio);
+    const resolved = resolveCutExportTimeline(node.data.timeline, () => undefined);
+    if (!resolved) throw new Error("导出解析失败");
+    expect(cutExportBody("cut", resolved).ratio).toBe(ratio);
+  }
+});
 
 test("导出保留裁剪和字幕，且只传素材编号", () => {
   const timeline = emptyTimeline();

@@ -2,6 +2,7 @@ import type { ComponentType, SVGProps } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import {
   Clapperboard,
+  Scissors,
   Compass,
   Film,
   FolderOpen,
@@ -55,6 +56,7 @@ const NAV: NavItem[] = [
   { label: "探索", icon: Compass },
   { label: "资产", icon: FolderOpen, to: "/assets" },
   { label: "短剧工作室", icon: Film, to: "/drama" },
+  { label: "AI 剪辑工作室", icon: Scissors, to: "/studio" },
   { label: "营销工作室", icon: ShoppingBag, to: "/marketing", badge: "New" },
 ];
 

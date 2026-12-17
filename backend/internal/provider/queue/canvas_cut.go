@@ -19,13 +19,14 @@ const canvasCutQueue = "canvas_cut"
 
 // CanvasCutHandler 渲染已经校验过的画布时间线。
 type CanvasCutHandler interface {
-	RenderCutExport(context.Context, uint64, json.RawMessage) (string, error)
+	RenderCutExport(context.Context, model.StudioRenderResult, string, json.RawMessage) (string, error)
 }
 
 type canvasCutArgs struct {
 	UserID   uint64          `json:"user_id" river:"unique"`
 	CanvasID uint64          `json:"canvas_id" river:"unique"`
 	NodeID   string          `json:"node_id" river:"unique"`
+	Ratio    string          `json:"ratio" river:"unique"`
 	Tracks   json.RawMessage `json:"tracks"`
 }
 
@@ -51,16 +52,20 @@ func (w *canvasCutWorker) Work(ctx context.Context, j *river.Job[canvasCutArgs])
 		return river.JobSnooze(time.Second)
 	}
 	defer w.rt.gate.release()
-	id, err := w.rt.cfg.CanvasCut.RenderCutExport(ctx, j.Args.UserID, j.Args.Tracks)
+	ref := model.StudioRenderResult{UserID: j.Args.UserID}
+	if j.Args.NodeID == "studio-cut" {
+		ref.CanvasID, ref.JobID = j.Args.CanvasID, j.ID
+	}
+	id, err := w.rt.cfg.CanvasCut.RenderCutExport(ctx, ref, j.Args.Ratio, j.Args.Tracks)
 	if err != nil {
 		return err
 	}
 	return river.RecordOutput(ctx, id)
 }
 
-// SubmitCutExport 将剪辑快照加入队列，同一个节点正在导出时复用进行中的任务。
-func (rt *Runtime) SubmitCutExport(ctx context.Context, userID, canvasID uint64, nodeID string, tracks json.RawMessage) (string, error) {
-	result, err := rt.client.Insert(ctx, canvasCutArgs{UserID: userID, CanvasID: canvasID, NodeID: nodeID, Tracks: tracks}, withRequestMeta(ctx, nil))
+// SubmitCutExport 将剪辑快照加入队列，同一个节点的不同画幅分别导出。
+func (rt *Runtime) SubmitCutExport(ctx context.Context, userID, canvasID uint64, nodeID, ratio string, tracks json.RawMessage) (string, error) {
+	result, err := rt.client.Insert(ctx, canvasCutArgs{UserID: userID, CanvasID: canvasID, NodeID: nodeID, Ratio: ratio, Tracks: tracks}, withRequestMeta(ctx, nil))
 	if err != nil {
 		return "", err
 	}

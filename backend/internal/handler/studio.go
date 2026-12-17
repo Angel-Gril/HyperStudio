@@ -1,0 +1,61 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"video-canvas/internal/model"
+	"video-canvas/internal/pkg/response"
+	"video-canvas/internal/service"
+)
+
+type studioQueue interface {
+	SubmitStudio(context.Context, uint64, model.StudioRequest) (string, error)
+	StudioStatus(context.Context, uint64, string) (*model.StudioStatus, error)
+}
+
+// StudioHandler 提交和查询剪辑工作室任务。
+type StudioHandler struct {
+	service *service.Studio
+	queue   studioQueue
+}
+
+// NewStudioHandler 绑定剪辑服务与后台队列。
+func NewStudioHandler(s *service.Studio, q studioQueue) *StudioHandler { return &StudioHandler{s, q} }
+
+// Capabilities 只返回当前用户可用的引擎。
+func (h *StudioHandler) Capabilities(c *gin.Context) {
+	response.OK(c, h.service.Capabilities(c.Request.Context(), currentUserID(c)))
+}
+
+// Submit 输入只包含素材编号和编辑意图。
+func (h *StudioHandler) Submit(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 300<<10)
+	var r model.StudioRequest
+	if !BindJSON(c, &r) {
+		return
+	}
+	uid := currentUserID(c)
+	if _, err := h.service.Check(uid, r); err != nil {
+		response.Fail(c, err)
+		return
+	}
+	id, err := h.queue.SubmitStudio(c.Request.Context(), uid, r)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Accepted(c, gin.H{"job_id": id})
+}
+
+// Status 查询本人的任务进度和输出。
+func (h *StudioHandler) Status(c *gin.Context) {
+	status, err := h.queue.StudioStatus(c.Request.Context(), currentUserID(c), c.Param("id"))
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, status)
+}

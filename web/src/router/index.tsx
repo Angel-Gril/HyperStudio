@@ -39,6 +39,7 @@ import HomeLayout from "@/pages/home/layout";
 import Login from "@/pages/login";
 import MarketingDetail from "@/pages/marketing/detail";
 import MarketingList from "@/pages/marketing";
+import EditingStudio from "@/pages/studio";
 import PayReturn from "@/pages/pay/return";
 import Profile from "@/pages/profile";
 import { useMeStore } from "@/store/me";
@@ -119,6 +120,7 @@ export const router = createBrowserRouter([
               { path: "assets", element: <Assets /> },
               { path: "drama", element: <DramaList /> },
               { path: "marketing", element: <MarketingList /> },
+              { path: "studio", element: <EditingStudio /> },
               /** 旧的「新对话」地址：新建对话现在就是创作页 */
               { path: "conversations/new", element: <Navigate to="/" replace /> },
               { path: "conversations/:id", element: <Conversation /> },

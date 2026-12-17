@@ -51,12 +51,21 @@ func TestCanvasCollaborationCutTimeline(t *testing.T) {
 		t.Fatalf("成员应收到包含授权媒体地址的时间线: %+v, %v", replay, err)
 	}
 	shorter := strings.Replace(clip, `"outMs":1500`, `"outMs":1200`, 1)
-	updated, err = commit(editor, updated.Revision, "trim-cut", setTimeline(shorter))
+	withRatio := func(ratio string) repository.CanvasCollaborationChange {
+		change := setTimeline(shorter)
+		data := string(change.Fields["data.timeline"])
+		change.Fields["data.timeline"] = json.RawMessage(strings.Replace(data, `{"tracks"`, `{"ratio":"`+ratio+`","tracks"`, 1))
+		return change
+	}
+	if _, err := commit(editor, updated.Revision, "bad-ratio", withRatio("1:1000")); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
+		t.Fatalf("应拒绝无效画幅: %v", err)
+	}
+	updated, err = commit(editor, updated.Revision, "trim-cut", withRatio("9:16"))
 	if err != nil || len(updated.Changes) != 1 {
 		t.Fatalf("成员应能剪短仅由时间线引用的素材: %+v, %v", updated, err)
 	}
 	personal, err := repo.SetActive(ctx, owner, project.ID, updated.Revision, false)
-	if err != nil || personal.ID != project.ID || !strings.Contains(string(personal.PayloadJSON), `"outMs":1200`) {
+	if err != nil || personal.ID != project.ID || !strings.Contains(string(personal.PayloadJSON), `"outMs":1200`) || !strings.Contains(string(personal.PayloadJSON), `"ratio":"9:16"`) {
 		t.Fatalf("保存的剪辑应回到同一张个人画布: %+v, %v", personal, err)
 	}
 }

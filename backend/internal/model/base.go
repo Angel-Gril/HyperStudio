@@ -22,6 +22,8 @@ func All() []any {
 		&CanvasCollaborationRecord{}, &CanvasCollaborationReceipt{}, &CanvasCollaborationEvent{}, &CanvasCollaborationComment{},
 		&CanvasCollaborationCheckpoint{}, &CanvasMediaDraft{}, &CanvasComposeJob{}, &CanvasAutomationKey{},
 		&CanvasArchiveJob{},
+		&StudioDraft{},
+		&StudioRenderResult{},
 		&CanvasAgentSuggestion{},
 		&GenerationTask{},
 		&CanvasGenerationBudget{},

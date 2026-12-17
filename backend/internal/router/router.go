@@ -22,6 +22,8 @@ type Handlers struct {
 	CanvasTransfer *handler.CanvasTransferHandler // 画布导出为文档、从文档导入为新画布
 	CanvasOps      *handler.CanvasOpsHandler      // 节点级编辑：只提交差异，服务端用 canvasgraph 应用
 	CanvasCut      *handler.CanvasCutHandler
+	Studio         *handler.StudioHandler
+	StudioDraft    *handler.StudioDraftHandler
 	Storyboard     *handler.StoryboardHandler   // 画布分镜表：从剧本拆分镜
 	Conversation   *handler.ConversationHandler // 首页生成：对话与生成记录
 	// AgentProxy：画布 Agent 的会话、运行、审批、评价由独立的 Agent 服务负责，这些接口只校验登录态后反向代理过去
@@ -161,6 +163,19 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		me.GET("/credits/ledger", h.Me.Ledger) // ?type=all|task|admin&page=1&page_size=20
 
 		// 画布操作
+		if h.StudioDraft != nil {
+			drafts := auth.Group("/studio/drafts")
+			drafts.GET("", h.StudioDraft.List)
+			drafts.POST("", h.StudioDraft.Create)
+			drafts.GET("/:id", h.StudioDraft.Get)
+			drafts.PUT("/:id", h.StudioDraft.Update)
+			drafts.DELETE("/:id", h.StudioDraft.Delete)
+		}
+		if h.Studio != nil {
+			auth.GET("/studio/capabilities", h.Studio.Capabilities)
+			auth.POST("/studio/jobs", h.Studio.Submit)
+			auth.GET("/studio/jobs/:id", h.Studio.Status)
+		}
 		canvas := auth.Group("/canvas")
 		if collab := h.CanvasCollaboration; collab != nil {
 			canvas.GET("/:id/management", collab.ArchivePreview)
