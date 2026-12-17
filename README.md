@@ -28,11 +28,11 @@
 
 <table>
   <tr>
-    <td><a href="https://grooroute.com/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
+    <td><a href="https://grooroute.pro/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
     <td>
       <strong>感谢 GrooRoute Pro 赞助连镜</strong><br />
       GrooRoute Pro 提供文本和图片模型 API。<br />
-      <a href="https://grooroute.com/sign-up?aff=Rjxg"><strong>注册 GrooRoute Pro →</strong></a>
+      <a href="https://grooroute.pro/sign-up?aff=Rjxg"><strong>注册 GrooRoute Pro →</strong></a>
     </td>
   </tr>
 </table>
