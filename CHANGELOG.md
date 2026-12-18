@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-18
+
+### 剪辑与复刻
+
+- 修复 [Issue #1](https://github.com/Angel-Gril/HyperStudio/issues/1) 中的容器图文排版兼容问题，调整 Chromium 启动参数。
+- Astra 规划兼容 SSE 和 JSON 响应。网关上传接口返回 404、405 或 501 时，优先使用本地提取的最多 6 张带时间码的参考帧和可用切点。采样模式不分析原片声音。
+- Popost 视频复刻支持最长 300 秒的参考片，复刻请求上限提高至 180 MiB（含表单）。单文件仍限 100 MiB，自动出片仍限 180 秒。
+- 素材中转上传超时延长到 10 分钟。源码构建支持自选依赖源，新增[低内存部署说明](https://github.com/Angel-Gril/HyperStudio/blob/v0.9.4/docs/ai-editing-studio.md#部署-hyperstudio)。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.9.4/docs/prebuilt.md)操作。使用 v0.9.3 发布版的站点请先备份数据和原配置，保留原项目名和 `.env`，下载并校验新版 `docker-compose.release.yml` 后在原部署目录执行以下命令。
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.9.3] - 2026-12-18
 
 ### HyperStudio 首次独立发布
