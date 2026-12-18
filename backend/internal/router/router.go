@@ -22,6 +22,7 @@ type Handlers struct {
 	CanvasTransfer *handler.CanvasTransferHandler // 画布导出为文档、从文档导入为新画布
 	CanvasOps      *handler.CanvasOpsHandler      // 节点级编辑：只提交差异，服务端用 canvasgraph 应用
 	CanvasCut      *handler.CanvasCutHandler
+	Workshops      *handler.WorkshopHandler
 	Studio         *handler.StudioHandler
 	StudioDraft    *handler.StudioDraftHandler
 	Storyboard     *handler.StoryboardHandler   // 画布分镜表：从剧本拆分镜
@@ -163,6 +164,19 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		me.GET("/credits/ledger", h.Me.Ledger) // ?type=all|task|admin&page=1&page_size=20
 
 		// 画布操作
+		if wh := h.Workshops; wh != nil {
+			group := auth.Group("/studio")
+			group.GET("/library", wh.Library)
+			group.POST("/library", wh.Save)
+			group.PUT("/library/:id", wh.Save)
+			group.DELETE("/library/:id", wh.Delete)
+			group.POST("/collect", wh.Collect)
+			group.GET("/media", wh.Search)
+			group.POST("/productions", wh.Submit)
+			group.GET("/productions", wh.Orders)
+			group.POST("/productions/:id/:action", wh.Control)
+			group.GET("/productions/:id/archive", wh.Archive)
+		}
 		if h.StudioDraft != nil {
 			drafts := auth.Group("/studio/drafts")
 			drafts.GET("", h.StudioDraft.List)

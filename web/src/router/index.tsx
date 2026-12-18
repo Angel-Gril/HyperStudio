@@ -40,6 +40,9 @@ import Login from "@/pages/login";
 import MarketingDetail from "@/pages/marketing/detail";
 import MarketingList from "@/pages/marketing";
 import EditingStudio from "@/pages/studio";
+import Inspirations from "@/pages/workshops/inspirations";
+import Remix from "@/pages/workshops/remix";
+import Production from "@/pages/workshops/production";
 import PayReturn from "@/pages/pay/return";
 import Profile from "@/pages/profile";
 import { useMeStore } from "@/store/me";
@@ -121,6 +124,9 @@ export const router = createBrowserRouter([
               { path: "drama", element: <DramaList /> },
               { path: "marketing", element: <MarketingList /> },
               { path: "studio", element: <EditingStudio /> },
+              { path: "inspirations", element: <Inspirations /> },
+              { path: "remix", element: <Remix /> },
+              { path: "production", element: <Production /> },
               /** 旧的「新对话」地址：新建对话现在就是创作页 */
               { path: "conversations/new", element: <Navigate to="/" replace /> },
               { path: "conversations/:id", element: <Conversation /> },

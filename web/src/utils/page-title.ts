@@ -37,6 +37,10 @@ const HOME_SECTIONS: Record<string, string> = {
   conversations: "对话",
   drama: "短剧工作室",
   marketing: "营销工作室",
+  studio: "AI 剪辑工作室",
+  inspirations: "灵感工作室",
+  remix: "爆款复刻工作室",
+  production: "自动化生产中心",
 };
 
 /**

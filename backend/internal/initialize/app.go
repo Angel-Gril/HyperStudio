@@ -377,6 +377,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		director = studioplan.New(studioplan.Config{APIKey: key, BaseURL: os.Getenv("STUDIO_OPENAI_BASE_URL"), Model: os.Getenv("STUDIO_OPENAI_MODEL"), VoiceModel: os.Getenv("STUDIO_VOICE_MODEL")})
 	}
 	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", MaxConcurrent: 2})).WithProduction(assetSvc, canvasProjectSvc, canvasCutSvc)
+	studio.ConfigureSources(service.SourceConfig{PexelsKey: os.Getenv("STUDIO_PEXELS_API_KEY"), ResolverURL: os.Getenv("STUDIO_SOURCE_RESOLVER_URL"), ResolverToken: os.Getenv("STUDIO_SOURCE_RESOLVER_TOKEN")})
 	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc, assetVariantSvc, studio)
 	if err != nil {
 		stopRunner(runnerStop)
@@ -384,6 +385,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 		closeDB(db)
 		return nil, err
 	}
+	workshops := service.NewWorkshops(studio, repository.NewWorkshopRepository(db, taskQueue), storeRegistry, service.FeishuConfig{
+		AppID: os.Getenv("STUDIO_FEISHU_APP_ID"), AppSecret: os.Getenv("STUDIO_FEISHU_APP_SECRET"), Base: os.Getenv("STUDIO_FEISHU_BASE_TOKEN"), Table: os.Getenv("STUDIO_FEISHU_TABLE_ID"),
+	})
 	taskRepo.SetEnqueuer(taskQueue)       // 创建任务的事务里入队：任务、积分冻结、job 一起提交
 	stepRepo.SetEnqueuer(taskQueue)       // 后台试跑与 River job 在业务事务里一并提交。
 	marketingRepo.SetEnqueuer(taskQueue)  // 营销轮次与写脚本 job 在业务事务里一并提交。
@@ -476,6 +480,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 		CanvasOps:    handler.NewCanvasOpsHandler(canvasProjectSvc),
 		Storyboard:   handler.NewStoryboardHandler(storyboardSvc),
 		CanvasCut:    handler.NewCanvasCutHandler(canvasCutSvc, taskQueue),
+		Workshops:    handler.NewWorkshopHandler(workshops, studio),
 		StudioDraft:  handler.NewStudioDraftHandler(service.NewStudioDraftService(studioDraftRepo)),
 		Studio:       handler.NewStudioHandler(studio, taskQueue),
 		Conversation: handler.NewConversationHandler(service.NewConversationService(repository.NewConversationRepository(db), taskSvc)),

@@ -198,6 +198,7 @@ func New(cfg Config) (*Runtime, error) {
 		}
 		if cfg.Studio != nil {
 			AddWorker(workers, &studioWorker{rt: rt})
+			AddWorker(workers, &workshopWorker{rt: rt})
 			rc.Queues[studioQueue] = river.QueueConfig{MaxWorkers: min(2, hardCap)}
 		}
 		if cfg.CanvasCut != nil {

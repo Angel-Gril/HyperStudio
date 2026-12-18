@@ -43,7 +43,10 @@ export function useProject() {
   const [draft, setDraft] = useState<Draft>();
   const [list, setList] = useState<Omit<Draft, "data">[]>([]);
   const [caps, setCaps] = useState<Capabilities>();
-  const [busy, setBusy] = useState(false);
+  const [initial] = useState(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("draft"),
+  );
+  const [busy, setBusy] = useState(!!initial);
   const [error, setError] = useState("");
   const [settling, setSettling] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -71,6 +74,33 @@ export function useProject() {
     },
     [remember, select],
   );
+  useEffect(() => {
+    if (initial) {
+      let disposed = false;
+
+      void getDraft(encodeURIComponent(initial))
+        .then((d) => {
+          if (disposed) return;
+          if (
+            d.data?.version !== 1 ||
+            !Array.isArray(d.data.plan?.shots) ||
+            !Array.isArray(d.data.assets) ||
+            !Array.isArray(d.data.renders)
+          )
+            throw Error("此工程版本暂不兼容");
+          select(d);
+        })
+        .catch(() => {
+          if (!disposed) setError("导入草稿失败，请从草稿列表选择项目");
+        })
+        .finally(() => {
+          if (!disposed) setBusy(false);
+        });
+      return () => {
+        disposed = true;
+      };
+    }
+  }, [select, initial]);
   useEffect(() => {
     void capabilities()
       .then(setCaps)

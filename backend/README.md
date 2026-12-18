@@ -96,6 +96,13 @@ docker compose logs agent plugin-runner | grep '<编号>'
 
 | 方法 | 路由 | 说明 |
 |---|---|---|
+| GET / POST | `/api/v1/studio/library` | 本人收藏与模板。新增传 kind、title、data，见[使用指南](../docs/workshops.md) |
+| PUT / DELETE | `/api/v1/studio/library/:id` | 修改需传 revision，删除保留素材 |
+| POST | `/api/v1/studio/collect` | 传 url 分享文本，公开媒体按权限入库 |
+| GET | `/api/v1/studio/media?q=关键词` | Pexels 搜索，返回候选列表 |
+| GET / POST | `/api/v1/studio/productions` | 任务列表与生产排期，见 [WorkBatch](internal/model/workshops.go) |
+| POST | `/api/v1/studio/productions/:id/:action` | cancel 取消单项，stop 取消整批待执行项，retry 重新提交失败项 |
+| GET | `/api/v1/studio/productions/:id/archive` | 通过当前账号下载 ZIP 工程二进制 |
 | GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost 和 zip 开关。不会返回第三方凭据 |
 | POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
 | GET | `/api/v1/studio/jobs/:id` | 返回 pending、running、failed 或 succeeded。自动制作部分完成时 `result.warning` 提示待补环节，只有 `result.asset` 存在才表示已出片 |

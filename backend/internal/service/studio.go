@@ -41,6 +41,8 @@ type Studio struct {
 	frames     *videoframe.Extractor
 	http       *http.Client
 	production *production
+	sources    SourceConfig
+	workshops  *Workshops
 }
 
 // NewStudio 禁止服务端跨站跳转，防止内部授权头泄露。

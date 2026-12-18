@@ -3,6 +3,9 @@ import { Link, useLocation, useNavigate } from "react-router";
 import {
   Clapperboard,
   Scissors,
+  Bookmark,
+  Layers,
+  CalendarClock,
   Compass,
   Film,
   FolderOpen,
@@ -56,7 +59,10 @@ const NAV: NavItem[] = [
   { label: "探索", icon: Compass },
   { label: "资产", icon: FolderOpen, to: "/assets" },
   { label: "短剧工作室", icon: Film, to: "/drama" },
+  { label: "灵感工作室", icon: Bookmark, to: "/inspirations" },
+  { label: "爆款复刻工作室", icon: Layers, to: "/remix" },
   { label: "AI 剪辑工作室", icon: Scissors, to: "/studio" },
+  { label: "自动化生产中心", icon: CalendarClock, to: "/production" },
   { label: "营销工作室", icon: ShoppingBag, to: "/marketing", badge: "New" },
 ];
 

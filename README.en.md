@@ -74,7 +74,17 @@ Open **AI 剪辑工作室** in the sidebar or go to `/studio`. Add a brief and m
 
 **A Day in the Mountains** is a separate 15-second demo. Five illustrations cover dawn to night. Extend the sunrise, realign the captions and lower the music under the narration.
 
-> Reference clips must be MP4 files up to 100 MiB. Platform link downloads, external footage collection, Feishu write-back and scheduled batches are not included. [Review data sharing, costs and limits](docs/ai-editing-studio.md#关掉网页后自动制作).
+> Reference clips must be MP4 files up to 100 MiB. Use the three workspaces below for collection, remakes and scheduled production. [Review data sharing, costs and limits](docs/ai-editing-studio.md#关掉网页后自动制作).
+
+### From inspiration to scheduled production
+
+- **Inspirations** (`/inspirations`) saves public links, text, tags and media. Optional integrations include a share-link resolver, Pexels search and Astra analysis.
+- **Remix** (`/remix`) fills reference shots with your media using Popost, or renders editable layouts of up to nine pages. Download a silent MP4 or PNG pages, a comparison report and the project ZIP.
+- **Production** (`/production`) queues batches now, once at a future time or daily for a limited number of runs. Set a model-call budget and optionally send summaries to Feishu.
+
+[![Personal library and editable carousel](docs/assets/screenshots/workshops.png)](docs/assets/screenshots/workshops.png)
+
+Public media availability varies by source. [Setup and limits in Chinese](docs/workshops.md).
 
 ### Drama Studio: turn a novel into a short drama
 
