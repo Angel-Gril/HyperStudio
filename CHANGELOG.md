@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-## [0.9.2] - 2026-12-18
+## [0.9.3] - 2026-12-18
 
 ### HyperStudio 首次独立发布
 
@@ -16,7 +16,7 @@
 
 ### 部署
 
-下载附件 `docker-compose.release.yml` 和 `init-env.sh` 到独立目录，按[安装说明](https://github.com/Angel-Gril/HyperStudio/blob/v0.9.2/docs/prebuilt.md)初始化。首次启动默认仅监听本机 38080 端口。旧站请备份数据库、Agent 数据、密钥和素材，保留项目名和数据卷，启动后会执行迁移 0097–0099。
+下载附件 `docker-compose.release.yml` 和 `init-env.sh` 到独立目录，按[安装说明](https://github.com/Angel-Gril/HyperStudio/blob/v0.9.3/docs/prebuilt.md)初始化。首次启动默认仅监听本机 38080 端口。旧站请备份数据库、Agent 数据、密钥和素材，保留项目名和数据卷，启动后会执行迁移 0097–0099。
 
 ## [0.8.5] - 2026-12-14
 

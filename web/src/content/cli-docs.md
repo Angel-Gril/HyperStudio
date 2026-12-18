@@ -121,7 +121,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm <站点>/api/v1/cli/
 
 | 变量               | 作用                                                                    |
 | ------------------ | ----------------------------------------------------------------------- |
-| `VC_CLI_VERSION`   | 装指定版本：填 Release 的 tag，如 `v0.9.2`；默认最新                    |
+| `VC_CLI_VERSION`   | 装指定版本：填 Release 的 tag，如 `v0.9.3`；默认最新                    |
 | `VC_DOWNLOAD_BASE` | GitHub 访问不畅时换成镜像目录，目录下要有同名的 `.tgz` 与 `.tgz.sha256` |
 
 也可以手动装：
@@ -138,7 +138,7 @@ vc skill install
 
 - 升级：重跑一键脚本，或执行上面的手动安装命令（升级后再 `vc skill install` 一次）。
 - 卸载：`npm uninstall -g video-canvas-cli`。
-- 固定版本：一键脚本加 `VC_CLI_VERSION=v0.9.2`，或手动装 `https://github.com/Angel-Gril/HyperStudio/releases/download/v0.9.2/video-canvas-cli.tgz`。
+- 固定版本：一键脚本加 `VC_CLI_VERSION=v0.9.3`，或手动装 `https://github.com/Angel-Gril/HyperStudio/releases/download/v0.9.3/video-canvas-cli.tgz`。
 
 ### 自检
 

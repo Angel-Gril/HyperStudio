@@ -234,7 +234,8 @@ test("同一视频模型在个人和协作节点显示相同的生成方式，�
   }
 });
 
-test("个人和协作共用工具、背景切换及小镜停靠布局", async () => {
+// 每个 jsdom 窗口都有独立的自定义元素注册表。
+async function installToolbarDom() {
   const dom = await installDom();
   if (!dom.win.customElements.get("number-flow-react")) {
     dom.win.customElements.define(
@@ -245,6 +246,11 @@ test("个人和协作共用工具、背景切换及小镜停靠布局", async ()
       },
     );
   }
+  return dom;
+}
+
+test("个人和协作共用工具、背景切换及小镜停靠布局", async () => {
+  const dom = await installToolbarDom();
   const { ReactFlowProvider } = await import("@xyflow/react");
   const { MemoryRouter, Routes, Route } = await import("react-router");
   const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
@@ -411,7 +417,7 @@ test.each([
 ] as const)(
   "%s（成员生成授权 %p）的主题、视图设置、快捷键及积分入口",
   async (role, grant, showCredits) => {
-    const dom = await installDom();
+    const dom = await installToolbarDom();
     dom.win.Element.prototype.getAnimations = () => [];
     const { MemoryRouter, Routes, Route } = await import("react-router");
     const { default: CollaborationPage } = await import("@/pages/canvas/collaboration");
