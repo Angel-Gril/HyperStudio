@@ -1,0 +1,206 @@
+# HyperStudio · GHCR · docker compose -f docker-compose.release.yml up -d --no-build
+name: hyperstudio
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-video_canvas}
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+    - redis_data:/data
+    healthcheck:
+      test:
+      - CMD
+      - redis-cli
+      - ping
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  backend:
+    image: ghcr.io/angel-gril/hyperstudio-backend:v0.9.0
+    restart: unless-stopped
+    environment:
+      APP_SERVER_MODE: release
+      APP_DATABASE_DSN: host=postgres user=${POSTGRES_USER:-postgres} password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required} dbname=${POSTGRES_DB:-video_canvas} port=5432 sslmode=disable TimeZone=Asia/Shanghai
+      APP_DATABASE_ALLOW_NEWER_SCHEMA: ${APP_DATABASE_ALLOW_NEWER_SCHEMA:-false}
+      APP_CANVAS_COLLABORATION_ENABLED: ${APP_CANVAS_COLLABORATION_ENABLED:-true}
+      APP_REDIS_ENABLED: 'true'
+      APP_REDIS_ADDR: redis:6379
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?APP_JWT_SECRET is required}
+      APP_AI_SECRET_KEY: ${APP_AI_SECRET_KEY:?APP_AI_SECRET_KEY is required}
+      APP_AI_PLUGIN_RUNNER_MODE: external
+      APP_AI_PLUGIN_RUNNER_NETWORK: unix
+      APP_AI_PLUGIN_RUNNER_ADDRESS: /run/plugin-runner/runner.sock
+      APP_STORAGE_LOCAL_DIR: /app/data/assets
+      APP_SERVER_ALLOWED_ORIGINS: ${APP_SERVER_ALLOWED_ORIGINS:-http://localhost:38080}
+      APP_AGENT_ENABLED: ${APP_AGENT_ENABLED:-true}
+      APP_AGENT_WEB_ENABLED: ${APP_AGENT_WEB_ENABLED:-true}
+      APP_AGENT_SEARXNG_URL: ${APP_AGENT_SEARXNG_URL:-}
+      APP_AGENT_URL: http://agent:8090
+      APP_AGENT_BRIDGE_URL: http://backend:47001
+      APP_AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?AGENT_SERVICE_TOKEN is required}
+      STUDIO_USER_IDS: ${STUDIO_USER_IDS:-}
+      STUDIO_PEXELS_API_KEY: ${STUDIO_PEXELS_API_KEY:-}
+      STUDIO_SOURCE_RESOLVER_URL: ${STUDIO_SOURCE_RESOLVER_URL:-}
+      STUDIO_SOURCE_RESOLVER_TOKEN: ${STUDIO_SOURCE_RESOLVER_TOKEN:-}
+      STUDIO_FEISHU_APP_ID: ${STUDIO_FEISHU_APP_ID:-}
+      STUDIO_FEISHU_APP_SECRET: ${STUDIO_FEISHU_APP_SECRET:-}
+      STUDIO_FEISHU_BASE_TOKEN: ${STUDIO_FEISHU_BASE_TOKEN:-}
+      STUDIO_FEISHU_TABLE_ID: ${STUDIO_FEISHU_TABLE_ID:-}
+      STUDIO_ENGINE_URL: http://studio-engine:8098
+      STUDIO_ENGINE_TOKEN: ${STUDIO_ENGINE_TOKEN:?STUDIO_ENGINE_TOKEN is required}
+      STUDIO_OPENAI_API_KEY: ${STUDIO_OPENAI_API_KEY:-}
+      STUDIO_OPENAI_BASE_URL: ${STUDIO_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      STUDIO_OPENAI_MODEL: ${STUDIO_OPENAI_MODEL:-gpt-6.3-astra}
+      STUDIO_VOICE_MODEL: ${STUDIO_VOICE_MODEL:-gpt-4o-mini-tts}
+      APP_UPDATE_REPO: Angel-Gril/HyperStudio
+    volumes:
+    - backend_assets:/app/data/assets
+    - backend_logs:/app/logs
+    - plugin_runner_sock:/run/plugin-runner
+    logging: &id001
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: '5'
+    expose:
+    - '8080'
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - --spider
+      - --quiet
+      - http://127.0.0.1:8080/health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      plugin-runner:
+        condition: service_healthy
+  plugin-runner:
+    image: ghcr.io/angel-gril/hyperstudio-backend:v0.9.0
+    logging: *id001
+    restart: always
+    network_mode: none
+    mem_limit: ${PLUGIN_RUNNER_MEM_LIMIT:-512m}
+    entrypoint:
+    - /app/server
+    - plugin-runner
+    - -network
+    - unix
+    - -address
+    - /run/plugin-runner/runner.sock
+    volumes:
+    - plugin_runner_sock:/run/plugin-runner
+    healthcheck:
+      test:
+      - CMD
+      - /app/server
+      - plugin-runner
+      - -healthcheck
+      - -network
+      - unix
+      - -address
+      - /run/plugin-runner/runner.sock
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+  web:
+    image: ghcr.io/angel-gril/hyperstudio-web:v0.9.0
+    restart: unless-stopped
+    ports:
+    - ${WEB_BIND:-127.0.0.1}:${WEB_PORT:-38080}:80
+    depends_on:
+      backend:
+        condition: service_healthy
+  agent:
+    image: ghcr.io/angel-gril/hyperstudio-agent:v0.9.0
+    logging: *id001
+    restart: unless-stopped
+    environment:
+      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?AGENT_SERVICE_TOKEN is required}
+      AGENT_LISTEN: 0.0.0.0:8090
+      AGENT_DB_PATH: /data/agent.sqlite
+      AGENT_BRIDGE_URL: http://backend:47001
+      AGENT_ID_KEY: ${AGENT_ID_KEY:-id_key}
+      AGENT_RESUME_WINDOW_SECONDS: ${AGENT_RESUME_WINDOW_SECONDS:-300}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      SEARXNG_BASE_URL: ${APP_AGENT_SEARXNG_URL:-}
+      NODE_OPTIONS: --max-old-space-size=1536
+    mem_limit: ${AGENT_MEM_LIMIT:-2g}
+    volumes:
+    - agent_data:/data
+    expose:
+    - '8090'
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - --spider
+      - --quiet
+      - http://127.0.0.1:8090/health
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+  searxng:
+    image: searxng/searxng:latest
+    profiles:
+    - search
+    restart: unless-stopped
+    configs:
+    - source: searxng_settings
+      target: /etc/searxng/settings.yml
+    expose:
+    - '8080'
+  studio-engine:
+    environment:
+      STUDIO_ENGINE_TOKEN: ${STUDIO_ENGINE_TOKEN:?STUDIO_ENGINE_TOKEN is required}
+      STUDIO_ENGINE_CONCURRENCY: ${STUDIO_ENGINE_CONCURRENCY:-2}
+      OPENMOTION_URL: ${OPENMOTION_URL:-}
+      OPENMOTION_TOKEN: ${OPENMOTION_TOKEN:-}
+    restart: unless-stopped
+    shm_size: 1gb
+    mem_limit: ${STUDIO_ENGINE_MEMORY:-6g}
+    pids_limit: 512
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: '3'
+    image: ghcr.io/angel-gril/hyperstudio-engine:v0.9.0
+configs:
+  searxng_settings:
+    content: "use_default_settings: true\nserver:\n  secret_key: \"${SEARXNG_SECRET:-video-canvas-searxng}\"\n  limiter: false\n  image_proxy: false\nsearch:\n  formats:\n    - html\n    - json\n"
+volumes:
+  postgres_data: null
+  redis_data: null
+  backend_assets: null
+  backend_logs: null
+  agent_data: null
+  plugin_runner_sock: null

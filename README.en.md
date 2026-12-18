@@ -173,6 +173,10 @@ When you self-host, which models you can actually use depends on what you config
 
 ## Self-hosting
 
+[GitHub Releases](https://github.com/Angel-Gril/HyperStudio/releases/latest) · [Prebuilt GHCR images](docs/prebuilt.md) · [Release Compose](docker-compose.release.yml)
+
+Download the release assets for a prebuilt installation. The instructions below cover source builds.
+
 [Installation instructions in Chinese](docs/ai-editing-studio.md#部署-hyperstudio) · [Existing installations](docs/ai-editing-studio.md#已有连镜实例) · [Engine dependencies](studio-engine/README.md)
 
 Build the full application from `main` using the [Compose override](docker-compose.studio.yml). The upstream release images, installer and admin updater do not include AI Editing Studio.

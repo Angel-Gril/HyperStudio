@@ -187,6 +187,10 @@ HyperStudio 是基于 [连镜](https://github.com/zaylora/video-canvas) 二次�
 
 ## 自己部署
 
+[下载 HyperStudio Release](https://github.com/Angel-Gril/HyperStudio/releases/latest) · [使用 GHCR 预构建镜像](docs/prebuilt.md) · [发布版 Compose](docker-compose.release.yml)
+
+预构建版只需下载发布附件，无需克隆仓库。以下为源码安装方式。
+
 **[按 HyperStudio 部署指南安装](docs/ai-editing-studio.md#部署-hyperstudio)** · [已有连镜实例](docs/ai-editing-studio.md#已有连镜实例) · [引擎依赖](studio-engine/README.md)
 
 本仓库从 `main` 构建整套应用，配合 [Compose 覆盖文件](docker-compose.studio.yml) 启动剪辑引擎。连镜原版的发布镜像、安装脚本和后台一键升级不包含这里的 AI 剪辑工作室。
