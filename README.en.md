@@ -1,43 +1,80 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-dark.svg" />
-    <img src="docs/assets/brand/logo-light.svg" alt="连镜 Logo" width="88" />
+    <img src="docs/assets/brand/logo-light.svg" alt="连镜 Logo" width="64" />
   </picture>
 </p>
 
 <div align="center">
 
-# 连镜
+# HyperStudio
 
-**Got an idea? Make the video.**
+**Turn a brief, a reference clip or a story into a video you can keep editing.**
 
-Take the barrier out of AI video creation, so everyone can turn their own ideas into reality.
-
-Import a novel, a set of product images, or just a passing thought.
-连镜 breaks it into characters and shots, connects the steps on a canvas, and turns it into video, one step at a time.
-
-[Live demo](https://canvas.vbing.site) · [What you can do](#what-you-can-do) · [Self-hosting](#self-hosting) · [简体中文](README.md)
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
-[![GitHub Release](https://img.shields.io/github/v/tag/zaylora/video-canvas?label=version)](https://github.com/zaylora/video-canvas/tags)
-[![CI](https://github.com/zaylora/video-canvas/actions/workflows/ci.yml/badge.svg)](https://github.com/zaylora/video-canvas/actions/workflows/ci.yml)
+[AI Editing Studio](#ai-editing-studio) · [First cut](#get-started-in-three-steps) · [Setup](#self-hosting) · [简体中文](README.md)
 
 </div>
 
-## Sponsorship
+HyperStudio builds on the full [连镜 application](https://github.com/zaylora/video-canvas). It adds **AI Editing Studio** alongside the infinite canvas, Drama Studio, Marketing Studio and personal asset library. Mix your own footage, motion graphics and generated shots on one timeline using the same account.
+
+## What you can do
+
+### AI Editing Studio
+
+Open **AI 剪辑工作室** in the sidebar or go to `/studio`. Add a brief and media on the left, arrange shots in the center and edit the selected shot on the right. Review the script shot by shot or let the server produce a first cut.
 
 <table>
+  <tr><th width="66%">Two shots in the studio</th><th width="34%">Rendered preview</th></tr>
   <tr>
-    <td><a href="https://grooroute.pro/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
-    <td>
-      <strong>Thanks to GrooRoute Pro for sponsoring 连镜</strong><br />
-      GrooRoute Pro provides an API for text and image models.<br />
-      <a href="https://grooroute.pro/sign-up?aff=Rjxg"><strong>Sign up for GrooRoute Pro →</strong></a>
-    </td>
+    <td><a href="docs/assets/screenshots/studio-overview.png"><img src="docs/assets/screenshots/studio-overview.png" alt="Light Study project with a vertical brief, two shots and the title controls" /></a></td>
+    <td><a href="docs/assets/studio/light-study.mp4"><img src="docs/assets/studio/light-study.gif" alt="A title card cuts to the number 24 in a four-second vertical video" /></a></td>
   </tr>
 </table>
 
-## What you can do
+**Light Study** pairs a two-second opening title with a two-second statistic. To make the next episode, change the number and caption, render just that shot again and export the edit. Screenshots use demo data. The GIF comes from the rendered MP4.
+
+[Full-size screenshot](docs/assets/screenshots/studio-overview.png) · [Silent MP4](docs/assets/studio/light-study.mp4) (4 s, 1080 × 1920, 30 fps) · [Recreate the example in Chinese](docs/ai-editing-studio.md#做一个四秒片头)
+
+#### Choose a starting point
+
+| Start with | Mode | What you can make |
+| --- | --- | --- |
+| A topic, voiceover or product brief | 主题文案 | Choose a duration and aspect ratio. Ask Astra for a script, post copy, shot choices, captions and narration. |
+| An MP4 you have permission to use | 参考片 | Detect cuts and use the same timing with your footage, or ask the model to plan shots for a new subject. |
+| A story, character notes or screenplay | 小说剧本 | Adapt an excerpt into shots. Use Drama Studio for episodes and recurring characters. |
+
+#### Match a reference with your own footage
+
+1. Upload the reference. Use FireRed to detect cuts or Popost to extract a shot structure. The reference stays separate from the media pool.
+2. Add your images and clips. Choose **按参考节奏排片** to cut them to the reference timing without a model call. The editor cycles through the media and shortens shots when a clip runs out.
+3. For content-based selection, describe your subject and choose **Astra 生成脚本与分镜**. Review the analysis, script and post copy. Save a copy first if you want to keep the previous cut.
+4. Adjust trim points, captions, narration and music. Save a template to reuse the aspect ratio, shot types, durations and styles with fresh text and media.
+
+<details>
+<summary>View the reference clip, detected shots and editable script</summary>
+
+[![Reference mode showing two shots, analysis, script and post copy](docs/assets/screenshots/studio-reference.png)](docs/assets/screenshots/studio-reference.png)
+
+</details>
+
+#### Mix three kinds of shots
+
+| Shot | Example in a 60-second product video | How it works |
+| --- | --- | --- |
+| Motion graphics | Opening, specs and closing title | Choose a title, statistic or quote. HyperFrames renders the shot. Download its ZIP or import it into a separately configured OpenMotion workspace. |
+| Existing media | Product close-ups | Select an image or trim a clip from the media pool. Replace individual shots as needed. |
+| Generated footage | A missing use case | Describe the shot, select a configured video model and confirm the cost. Choose a result to add to the edit. |
+
+#### Export or keep editing
+
+- **Automatic production** uses Astra and HyperFrames to make up to 180 seconds of video from your media and motion graphics, with optional synthetic speech. It never orders paid video shots automatically. Once the task ID is saved, you can close the tab and return to the draft for the MP4 and canvas.
+- **Multitrack editing** creates an independent canvas version. Open its editor to adjust the picture, overlays, captions, narration and music without changing the source draft.
+
+[![A Day in the Mountains, with a five-image sequence, captions, overlay, voiceover and music](docs/assets/screenshots/studio-timeline.png)](docs/assets/screenshots/studio-timeline.png)
+
+**A Day in the Mountains** is a separate 15-second demo. Five illustrations cover dawn to night. Extend the sunrise, realign the captions and lower the music under the narration.
+
+> Reference clips must be MP4 files up to 100 MiB. Platform link downloads, external footage collection, Feishu write-back and scheduled batches are not included. [Review data sharing, costs and limits](docs/ai-editing-studio.md#关掉网页后自动制作).
 
 ### Drama Studio: turn a novel into a short drama
 
@@ -105,9 +142,11 @@ Import a novel, a set of product images, or just a passing thought.
 
 ## Get started in three steps
 
-1. Open the [live demo](https://canvas.vbing.site) and register.
-2. Share your idea or import your material: write what you want to make on the home page, or import a script, a novel or product images.
-3. Let AI break it down, then connect the steps into a video: confirm each step in a studio, or connect nodes into a flow on the canvas and generate.
+On an existing HyperStudio instance, try two images without a model key. For installation, see [Self-hosting](#self-hosting).
+
+1. Open **AI 剪辑工作室** and choose 9:16, 16:9 or 1:1.
+2. Add two images and choose **按素材顺序粗剪**. Each image gets three seconds by default. Add a caption to the second shot.
+3. Choose **保存画布并导出 MP4**. Under **工程与成片**, review the six-second video and open the editable canvas.
 
 ## Supported models
 
@@ -124,41 +163,14 @@ When you self-host, which models you can actually use depends on what you config
 
 ## Self-hosting
 
-Want to share it with a team, or keep your data in your own hands? 连镜 can be self-hosted with one command.
+[Installation instructions in Chinese](docs/ai-editing-studio.md#部署-hyperstudio) · [Existing installations](docs/ai-editing-studio.md#已有连镜实例) · [Engine dependencies](studio-engine/README.md)
 
-- **Shared by many users**: accounts, credits (frozen on submission, charged on success, refunded on failure or cancellation), online top-up, usage records and audit logs, all in the admin console.
-- **Bring your own models**: each provider protocol is a JS plugin running in an isolated process with no network, file or timer access. Channel keys are stored encrypted and are write-only; the canvas Agent is a separate service and holds no channel keys.
-- **Choose where assets live**: local disk by default; in production you can add Alibaba Cloud OSS, Tencent Cloud COS, AWS S3 or Cloudflare R2 in the admin console and choose a default.
-- **Upgrades can be rolled back**: the database is backed up before every upgrade and any failed step reverts to the previous version. A super admin can also upgrade from the admin console.
+Build the full application from `main` using the [Compose override](docker-compose.studio.yml). The upstream release images, installer and admin updater do not include AI Editing Studio.
 
-### Deploy with Docker
-
-The server needs [Docker](https://docs.docker.com/get-docker/) (with Compose v2) and `curl`. There is no need to clone the repository:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/deploy.sh | bash
-```
-
-When it finishes, open `http://{your-ip}:38080`. When accessing through an IP or a domain, pass the matching address with `--origin`, e.g. `bash -s -- --origin http://{your-ip}:38080`; otherwise the cross-origin check rejects requests.
-
-> Before running a remote script, read [`scripts/deploy.sh`](scripts/deploy.sh) and make sure you are comfortable with what it does.
-
-### First run
-
-1. Open the app and register. The first account in the system becomes the super admin.
-2. Go to **Admin console → Channels**, choose a provider plugin, enter the Base URL and API key, and save once the connectivity check passes.
-3. Fetch or create models under the channel, validate them and enable them.
-4. Go back to the home page to generate, or create a canvas and organize the generation flow with nodes.
-
-### Updates
-
-To update to the latest release:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/zaylora/video-canvas/master/scripts/update.sh | bash
-```
-
-For custom ports, domains, pinned versions, rollback and the full production configuration, see [Production Docker deployment](docs/docker-production.md) (Chinese).
+1. Install Docker with Compose v2 or later, Git and OpenSSL. Clone this repository and follow the [environment setup](docs/ai-editing-studio.md#新装一套独立服务) to generate unique secrets and configure your public origin. Use a separate Compose project name and port when running alongside an existing instance.
+2. [Build and start](docs/ai-editing-studio.md#构建并启动) with both Compose files. Restrict access until you register the first account, which becomes the super admin.
+3. Set `STUDIO_USER_IDS` to allow selected accounts to use the local engine. Astra and speech use separate server credentials and bill the operator directly, outside the site credit system. Basic editing and export work without a model key.
+4. Configure models for generated shots in **Admin → Channels**. Media defaults to local disk, with options for Alibaba Cloud OSS, Tencent Cloud COS, AWS S3 or Cloudflare R2.
 
 <a href="docs/assets/screenshots/%E5%90%8E%E5%8F%B0%E7%AE%A1%E7%90%86.png"><img src="docs/assets/screenshots/%E5%90%8E%E5%8F%B0%E7%AE%A1%E7%90%86.png" alt="Admin console" /></a>
 
@@ -168,6 +180,9 @@ For custom ports, domains, pinned versions, rollback and the full production con
 ```mermaid
 flowchart LR
   Web["Web<br/>React + React Flow"] -->|"HTTP / WebSocket"| API["Backend<br/>Go + Gin"]
+  API --> Engine["Studio engine<br/>FireRed / Popost / HyperFrames"]
+  Engine -.-> Motion["OpenMotion (optional)"]
+  API --> Model["Planning and speech APIs (optional)"]
   API --> PG[("PostgreSQL")]
   API --> Redis[("Redis")]
   API -->|"reverse proxy after login check"| Agent["Agent service<br/>TypeScript + SQLite"]
@@ -185,7 +200,7 @@ Most documents are currently in Chinese.
 | Topic                                     | Document                                                                                                |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Development setup, architecture, releases | [Development guide](docs/development.en.md) · [Contributing](CONTRIBUTING.en.md)                         |
-| Production deployment                     | [Production Docker deployment](docs/docker-production.md)                                               |
+| AI editing and deployment | [Studio guide](docs/ai-editing-studio.md) · [Engine](studio-engine/README.md) |
 | Backend structure, configuration, API     | [backend/README.md](backend/README.md)                                                                  |
 | AI admin API, plugin contract             | [admin-ai-api.md](backend/docs/admin-ai-api.md) · [plugin-contract.md](backend/docs/plugin-contract.md) |
 | Product and interaction design            | [docs/design/](docs/design/)                                                                            |
@@ -193,11 +208,11 @@ Most documents are currently in Chinese.
 
 ## Contributing
 
-Issues, feature requests and pull requests are welcome. If you use 连镜, we would also love to hear about your creations, your workflow and any problems you run into.
+Issues, feature requests and pull requests are welcome. If you use HyperStudio, we would also love to hear about your creations, your workflow and any problems you run into.
 
 Before contributing, read the [contributing guide](CONTRIBUTING.en.md) (how to file issues and open pull requests) and the [development guide](docs/development.en.md) (environment setup, coding standards, pre-submit checks).
 
-If 连镜 is useful to you, a ⭐ Star helps more creators find it.
+If HyperStudio is useful to you, a ⭐ Star helps more creators find it.
 
 Thanks to everyone who has contributed to 连镜:
 
@@ -209,7 +224,20 @@ Thanks to everyone who has contributed to 连镜:
 
 - [LINUX DO](https://linux.do)
 
-## Contact
+## Upstream sponsorship
+
+<table>
+  <tr>
+    <td><a href="https://grooroute.pro/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
+    <td>
+      <strong>Thanks to GrooRoute Pro for sponsoring 连镜</strong><br />
+      GrooRoute Pro provides an API for text and image models.<br />
+      <a href="https://grooroute.pro/sign-up?aff=Rjxg"><strong>Sign up for GrooRoute Pro →</strong></a>
+    </td>
+  </tr>
+</table>
+
+## Upstream contacts
 
 <table>
   <tr>
