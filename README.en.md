@@ -220,36 +220,6 @@ Thanks to everyone who has contributed to 连镜:
   <img src="https://contrib.rocks/image?repo=zaylora/video-canvas" alt="连镜 contributors" />
 </a>
 
-## Community
-
-- [LINUX DO](https://linux.do)
-
-## Upstream sponsorship
-
-<table>
-  <tr>
-    <td><a href="https://grooroute.pro/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
-    <td>
-      <strong>Thanks to GrooRoute Pro for sponsoring 连镜</strong><br />
-      GrooRoute Pro provides an API for text and image models.<br />
-      <a href="https://grooroute.pro/sign-up?aff=Rjxg"><strong>Sign up for GrooRoute Pro →</strong></a>
-    </td>
-  </tr>
-</table>
-
-## Upstream contacts
-
-<table>
-  <tr>
-    <th>Contact the author</th>
-    <th>WeChat group</th>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/community/wechat-author.jpg" alt="连镜 author WeChat QR code" width="240" /></td>
-    <td><img src="docs/assets/community/wechat-group.jpg" alt="连镜 WeChat group QR code" width="240" /></td>
-  </tr>
-</table>
-
 ## License
 
 [MIT](LICENSE)

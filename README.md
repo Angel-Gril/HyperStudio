@@ -227,42 +227,6 @@ flowchart LR
   <img src="https://contrib.rocks/image?repo=zaylora/video-canvas" alt="连镜贡献者" />
 </a>
 
-## 致谢与社区
-
-- [LINUX DO](https://linux.do) — 新的理想型社区
-
-## 连镜上游赞助
-
-<table>
-  <tr>
-    <td><a href="https://grooroute.pro/sign-up?aff=Rjxg"><img src="docs/assets/sponsors/grooroute-pro.jpg" alt="GrooRoute Pro" width="180" /></a></td>
-    <td>
-      <strong>感谢 GrooRoute Pro 赞助连镜</strong><br />
-      GrooRoute Pro 提供文本和图片模型 API。<br />
-      <a href="https://grooroute.pro/sign-up?aff=Rjxg"><strong>注册 GrooRoute Pro →</strong></a>
-    </td>
-  </tr>
-</table>
-
-## 连镜上游联系方式
-
-<table>
-  <tr>
-    <th>联系作者</th>
-    <th>加入交流群</th>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/community/wechat-author.jpg" alt="连镜作者微信二维码" width="240" /></td>
-    <td><img src="docs/assets/community/wechat-group.jpg" alt="连镜微信交流群二维码" width="240" /></td>
-  </tr>
-</table>
-
-## 请连镜原作者喝杯咖啡
-
-如果连镜对你有所帮助，欢迎用微信扫码请作者喝杯咖啡，支持项目的持续开发和维护。
-
-<a href="docs/assets/screenshots/%E6%94%B6%E6%AC%BE%E7%A0%81.jpg"><img src="docs/assets/screenshots/%E6%94%B6%E6%AC%BE%E7%A0%81.jpg" alt="微信收款码" width="240" /></a>
-
 ## 许可证
 
 [MIT](LICENSE)
