@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import type { CreateTaskRequest, TaskView } from "@/api/generation-task/type";
 import { makeTask } from "./fixtures";
@@ -12,6 +12,16 @@ const calls = {
 };
 let createImpl: (data: CreateTaskRequest, key: string) => Promise<unknown>;
 let cancelImpl: (id: string | number) => Promise<unknown>;
+
+// Bun 的模块替身在同一进程中跨文件生效。先保存原始导出，结束后恢复真实提交和余额请求。
+const generationAPI = { ...(await import("@/api/generation-task")) };
+const conversationAPI = { ...(await import("@/api/conversation")) };
+const creditAPI = { ...(await import("@/api/credit")) };
+afterAll(() => {
+  mock.module("@/api/generation-task", () => generationAPI);
+  mock.module("@/api/conversation", () => conversationAPI);
+  mock.module("@/api/credit", () => creditAPI);
+});
 
 mock.module("@/api/generation-task", () => ({
   createGenerationTask: (data: CreateTaskRequest, key: string) => {
