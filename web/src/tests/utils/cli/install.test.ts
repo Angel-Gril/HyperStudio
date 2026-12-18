@@ -12,7 +12,7 @@ const API_BASE = "https://canvas.example.com/api/v1";
 describe("一键安装命令", () => {
   test("手动安装命令：npm 直接装 GitHub 最新 Release 的安装包", () => {
     expect(CLI_INSTALL_COMMAND).toBe(
-      "npm i -g https://github.com/zaylora/video-canvas/releases/latest/download/video-canvas-cli.tgz",
+      "npm i -g https://github.com/Angel-Gril/HyperStudio/releases/latest/download/video-canvas-cli.tgz",
     );
   });
 

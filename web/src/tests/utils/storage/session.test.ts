@@ -20,9 +20,13 @@ function memoryStorage(): Storage {
 
 describe("clearSession（退出登录要清掉的浏览器数据）", () => {
   beforeEach(() => {
-    const g = globalThis as { localStorage?: Storage; sessionStorage?: Storage };
-    g.localStorage = memoryStorage();
-    g.sessionStorage = memoryStorage();
+    for (const key of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(globalThis, key, {
+        configurable: true,
+        writable: true,
+        value: memoryStorage(),
+      });
+    }
   });
 
   test("清掉令牌、过期时间与角色", () => {

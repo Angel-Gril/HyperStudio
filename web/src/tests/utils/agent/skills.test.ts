@@ -9,14 +9,18 @@ const originalAdapter = instance.defaults.adapter;
 
 /** bun 测试环境没有 DOM，请求拦截器读 token 要用到 localStorage，用内存实现顶替 */
 beforeEach(() => {
-  (globalThis as { localStorage?: Storage }).localStorage = {
-    getItem: () => null,
-    setItem: () => {},
-    removeItem: () => {},
-    clear: () => {},
-    key: () => null,
-    length: 0,
-  } as Storage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      length: 0,
+    } as Storage,
+  });
 });
 
 afterEach(() => {

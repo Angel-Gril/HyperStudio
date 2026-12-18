@@ -6,11 +6,11 @@
 # 先校验 sha256 再交给 npm 本地安装。脚本是静态文件，不含任何站点地址。
 #
 # 可选环境变量：
-#   VC_CLI_VERSION    指定版本对应的 Release tag（如 v0.7.3），默认最新
+#   VC_CLI_VERSION    指定版本对应的 Release tag（如 v0.9.1），默认最新
 #   VC_DOWNLOAD_BASE  换成镜像地址（GitHub 访问不畅时），目录下要有同名的 .tgz 与 .tgz.sha256
 set -eu
 
-REPO="https://github.com/zaylora/video-canvas/releases"
+REPO="https://github.com/Angel-Gril/HyperStudio/releases"
 ASSET="video-canvas-cli.tgz"
 
 say() { printf '%s\n' "$*"; }

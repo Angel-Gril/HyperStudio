@@ -20,7 +20,7 @@ test("isNewer：只比前三段数字，预发布后缀按同版本处理", () =
 test("安装包地址固定指向 GitHub 最新 Release 的附件", () => {
   assert.equal(
     PACKAGE_URL,
-    "https://github.com/zaylora/video-canvas/releases/latest/download/video-canvas-cli.tgz",
+    "https://github.com/Angel-Gril/HyperStudio/releases/latest/download/video-canvas-cli.tgz",
   );
   assert.equal(INSTALL_COMMAND, `npm i -g ${PACKAGE_URL}`);
 });
@@ -40,7 +40,7 @@ test("fetchLatestVersion：读最新 Release 附带的清单里的版本，失�
   assert.equal(await fetchLatestVersion(good), "0.7.0");
   assert.equal(
     urls[0],
-    "https://github.com/zaylora/video-canvas/releases/latest/download/video-canvas-cli.json",
+    "https://github.com/Angel-Gril/HyperStudio/releases/latest/download/video-canvas-cli.json",
   );
 
   const bad = (async () => new Response("nope", { status: 404 })) as unknown as typeof fetch;

@@ -72,7 +72,11 @@ test("skill path --json：给脚本 path 与各平台的拷贝命令", async () 
 test("skill install：默认装进 Claude Code，已有 ~/.codex 时也装进 Codex", async () => {
   const home = mkdir();
   fs.mkdirSync(path.join(home, ".codex"));
-  const res = await runCli(["skill", "install"], { HOME: home, XDG_CONFIG_HOME: tempConfig() });
+  const res = await runCli(["skill", "install"], {
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: tempConfig(),
+  });
   assert.equal(res.code, 0, res.stderr);
   for (const root of [".claude", ".codex"]) {
     const skillMd = path.join(home, root, "skills", "video-canvas-cli", "SKILL.md");
@@ -88,7 +92,11 @@ test("skill install：重装会覆盖旧版本，残留文件不留下", async (
   const dest = path.join(home, ".claude", "skills", "video-canvas-cli");
   fs.mkdirSync(dest, { recursive: true });
   fs.writeFileSync(path.join(dest, "stale.md"), "old");
-  const res = await runCli(["skill", "install"], { HOME: home, XDG_CONFIG_HOME: tempConfig() });
+  const res = await runCli(["skill", "install"], {
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CONFIG_HOME: tempConfig(),
+  });
   assert.equal(res.code, 0, res.stderr);
   assert.ok(fs.existsSync(path.join(dest, "SKILL.md")));
   assert.equal(fs.existsSync(path.join(dest, "stale.md")), false);

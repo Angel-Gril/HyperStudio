@@ -4,11 +4,11 @@
 #
 # 安装包来自 GitHub Release（每次发版附带 video-canvas-cli.tgz 与它的 .sha256），
 # 先校验 sha256 再交给 npm 本地安装。脚本是静态文件，不含任何站点地址。
-# 可选：$env:VC_CLI_VERSION（Release tag，如 v0.7.3）、$env:VC_DOWNLOAD_BASE（镜像地址）。
+# 可选：$env:VC_CLI_VERSION（Release tag，如 v0.9.1）、$env:VC_DOWNLOAD_BASE（镜像地址）。
 # 一律调用 npm.cmd / vc.cmd：直接写 npm 会命中 npm.ps1，被执行策略拦下。
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # 进度条会让 Invoke-WebRequest 慢一个数量级
-$Repo = 'https://github.com/zaylora/video-canvas/releases'
+$Repo = 'https://github.com/Angel-Gril/HyperStudio/releases'
 $Asset = 'video-canvas-cli.tgz'
 
 function Fail($message) { throw "错误：$message" }

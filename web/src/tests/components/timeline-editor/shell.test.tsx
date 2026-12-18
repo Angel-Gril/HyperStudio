@@ -11,6 +11,7 @@ const noop = () => {};
 const memory = new Map<string, string>();
 Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
+  writable: true,
   value: {
     getItem: (key: string) => memory.get(key) ?? null,
     setItem: (key: string, value: string) => void memory.set(key, value),

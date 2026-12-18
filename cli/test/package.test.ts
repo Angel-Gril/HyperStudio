@@ -29,7 +29,7 @@ test("package.json：只经 GitHub Release 分发，标成 private 防止误发�
   assert.equal(pkg.publishConfig, undefined);
   assert.equal(pkg.scripts?.prepublishOnly, undefined);
   assert.equal(pkg.license, "MIT");
-  assert.match(pkg.repository?.url ?? "", /zaylora\/video-canvas/);
+  assert.match(pkg.repository?.url ?? "", /Angel-Gril\/HyperStudio/);
   assert.ok(pkg.homepage);
   assert.ok((pkg.keywords ?? []).length > 0);
   assert.match(pkg.engines?.node ?? "", /22\.18/);
@@ -42,13 +42,19 @@ test("package.json：CI 与发布流程按这些脚本名调用", () => {
 });
 
 test("npm pack：随包有 dist、skill（含 .ts 脚本）、README，不带 src 与 test", () => {
-  const out = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+  const args = ["pack", "--dry-run", "--json", "--ignore-scripts"];
+  const npm = process.env.npm_execpath;
+  const out = spawnSync(npm ? process.execPath : "npm", npm ? [npm, ...args] : args, {
     cwd: root,
     encoding: "utf8",
   });
   assert.equal(out.status, 0, out.stderr);
-  const [info] = JSON.parse(out.stdout) as Array<{ files: Array<{ path: string }> }>;
-  const files = (info as { files: Array<{ path: string }> }).files.map((f) => f.path);
+  // npm 12 用包名作键，旧版用数组。两种格式都要验证实际打包文件。
+  type Packed = { files: Array<{ path: string }> };
+  const packed = JSON.parse(out.stdout) as Packed[] | Record<string, Packed>;
+  const info = Array.isArray(packed) ? packed[0] : packed[pkg.name];
+  assert.ok(info);
+  const files = info.files.map((f) => f.path);
   for (const must of [
     "package.json",
     "README.md",

@@ -8,7 +8,7 @@ export const CLI_NPM_PACKAGE = "video-canvas-cli";
 
 /** 最新安装包：每次发版挂在 GitHub Release 上，文件名固定，latest 永远指向最新一版 */
 export const CLI_PACKAGE_URL =
-  "https://github.com/zaylora/video-canvas/releases/latest/download/video-canvas-cli.tgz";
+  "https://github.com/Angel-Gril/HyperStudio/releases/latest/download/video-canvas-cli.tgz";
 
 /** 手动安装 / 升级命令：一键脚本之外的备选（脚本会额外校验 sha256 并装好技能） */
 export const CLI_INSTALL_COMMAND = `npm i -g ${CLI_PACKAGE_URL}`;

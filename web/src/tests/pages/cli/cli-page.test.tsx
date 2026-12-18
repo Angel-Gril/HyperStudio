@@ -20,7 +20,7 @@ describe("/cli 页", () => {
 
   test("手动安装（从 GitHub Release）与卸载仍然给出，不再指向 npm 仓库", () => {
     expect(html).toContain(
-      "npm i -g https://github.com/zaylora/video-canvas/releases/latest/download/video-canvas-cli.tgz",
+      "npm i -g https://github.com/Angel-Gril/HyperStudio/releases/latest/download/video-canvas-cli.tgz",
     );
     expect(html).toContain("npm uninstall -g video-canvas-cli");
     expect(html).not.toContain("video-canvas-cli@latest");

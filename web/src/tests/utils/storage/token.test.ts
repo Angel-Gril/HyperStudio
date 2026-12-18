@@ -5,14 +5,18 @@ import { getRole, getToken, removeToken, saveRole, setToken } from "@/utils/stor
 /** bun 测试环境没有 DOM，用内存实现顶替 localStorage */
 function installLocalStorage() {
   const data = new Map<string, string>();
-  (globalThis as { localStorage?: Storage }).localStorage = {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => void data.set(key, String(value)),
-    removeItem: (key: string) => void data.delete(key),
-    clear: () => data.clear(),
-    key: () => null,
-    length: 0,
-  } as Storage;
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    writable: true,
+    value: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, String(value)),
+      removeItem: (key: string) => void data.delete(key),
+      clear: () => data.clear(),
+      key: () => null,
+      length: 0,
+    } as Storage,
+  });
 }
 
 const farFuture = Math.floor(Date.now() / 1000) + 3600;

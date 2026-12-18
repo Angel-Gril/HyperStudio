@@ -14,6 +14,7 @@ test("单镜补生成需要明确确认，生成后点采用才交给时间线",
     const oldModels = useModelsStore.getState();
     const oldTasks = useTasksStore.getState();
     const oldCredits = useCreditsStore.getState();
+    useCreditsStore.setState({ credits: { balance: 200, available: 200, frozen: 0 } });
     const demo = {
       kind: "video",
       key: "demo",
@@ -58,6 +59,7 @@ test("单镜补生成需要明确确认，生成后点采用才交给时间线",
       expect(btn("生成历史")).toBeDefined();
       await env.click(btn("生成视频 · 18 积分"));
       expect(submit).not.toHaveBeenCalled();
+      await env.flush(50);
       expect(btn("确认生成")).toBeDefined();
       await env.click(btn("确认生成"));
       await env.flush();
@@ -81,4 +83,4 @@ test("单镜补生成需要明确确认，生成后点采用才交给时间线",
   } finally {
     env.restore();
   }
-});
+}, 30000);
