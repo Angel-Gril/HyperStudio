@@ -39,7 +39,7 @@
 
 启用 Astra 和 HyperFrames 后，可以直接点击「自动出片」。建议先试 15 至 30 秒。后台在同一个 River 任务中执行以下步骤。
 
-1. 查询本人选中的资产，图片取缩略图，每段视频最多取 4 个带时间码的画面。参考模式会另行上传参考原片，调用 `video_read`，并尝试清除上游文件。
+1. 查询本人选中的资产，图片取缩略图，每段视频最多取 4 个带时间码的画面。参考模式优先上传原片，核验 `video_read` 的结果，并尝试清除上游文件。若网关的 `POST /files` 返回 404、405 或 501，且本地成功抽帧，改用最多 6 张带时间码的参考画面和可用切点。此时无法分析声音。当前服务进程会记住该网关缺少上传能力，重启后重新探测。鉴权失败、限流和服务器异常不会触发降级。
 2. 模型输出剧本、发布正文和逐镜计划。服务端校验素材编号、画面来源、时间码与目标总长。自动模式只允许已授权素材和本地动效，不会自动向视频模型购买写实镜头。
 3. 按需渲染 HyperFrames，勾选配音时调用语音服务并静音原片。如果语音超时长或后续制作失败，保留已完成的模型规划与素材供继续编辑。
 4. 创建多轨画布，以 FFmpeg 合成 H.264/AAC MP4，使用 ffprobe 检查时长、画幅和音轨，再将成片与任务的关系写入 PostgreSQL。技术检查无法判断素材是否贴合脚本、发音是否准确或授权是否齐全。
@@ -48,6 +48,8 @@
 自动出片为 1 至 180 秒。单步计划最长 30 分钟、最多 80 镜、每镜至少 0.5 秒。单段动效最长 60 秒。模型每次可看最多 24 份画面素材，每个送分析的文件不超过 100 MiB。参考模式支持 MP4 文件。链接采集、图库搜索、复刻、飞书回写和批量排期见[独立工作室指南](workshops.md)。
 
 ## 部署 HyperStudio
+
+> **4 GB 内存主机建议先用轻量版。** 在源码构建前将 `.env` 中的 `STUDIO_ENGINE_TARGET` 改为 `lite`，设置 `STUDIO_ENGINE_MEMORY=1536m` 和 `STUDIO_ENGINE_CONCURRENCY=1`。这会省去 FireRed 和 PyTorch，保留 Popost 与 HyperFrames。内存限制是上限，长视频仍可能耗尽内存。预构建的完整镜像不会因设置构建目标而变成轻量版。
 
 ### 新装一套独立服务
 
@@ -83,6 +85,14 @@ cd HyperStudio
 启动前编辑 `.env`。将 `APP_SERVER_ALLOWED_ORIGINS` 改成浏览器实际访问的来源，包含协议、主机及非默认端口，例如 `https://studio.example.com`。同机另开服务时同步调整 `WEB_PORT` 和访问地址。默认端口会发布到宿主机，首个注册用户成为超级管理员，请先限制外部访问。
 
 ### 构建并启动
+
+网络受限时，源码构建可在 `.env` 选填以下参数。留空使用默认源，避免在构建参数里写入令牌或密码。
+
+| 参数 | 用途 |
+| --- | --- |
+| `GOPROXY` | 后端 Go 模块代理，默认 `https://proxy.golang.org,direct` |
+| `NPM_REGISTRY` | 前端 Bun 和剪辑引擎 npm 的包仓库地址 |
+| `APT_MIRROR` | 剪辑引擎的 Debian 镜像根地址，例如 `https://mirrors.example.org`，需同时提供 `/debian` 与 `/debian-security` |
 
 在仓库根目录执行。基础 Compose 文件使用连镜发布镜像，必须同时指定 [studio 覆盖文件](../docker-compose.studio.yml)。插件服务复用本地构建的后端镜像。
 
@@ -124,9 +134,9 @@ docker compose -f docker-compose.yml -f docker-compose.studio.yml up -d --no-bui
 
 - `STUDIO_ENGINE_TOKEN` 在后端和内部服务共用。使用 `openssl rand -hex 32` 生成随机值。引擎端口仅在 Compose 网络内使用。
 - `STUDIO_USER_IDS` 是用户数字 ID 的逗号分隔列表。留空关闭外部引擎和模型，`*` 向所有已登录用户开放。草稿与基础 FFmpeg 剪辑继续使用站内登录权限。Astra 和 AI 配音直接消耗部署者的上游额度，未接入连镜积分扣费，建议仅开放给内部账号并在上游设置限额。
-- 模型服务需支持 [Responses 结构化输出和视频理解](https://developers.openai.com/api/docs/guides/tools-video-understanding)、文件上传与删除。配音需支持 `/audio/speech`。模型配置与普通画布渠道独立。未配置模型时仍可按素材顺序粗剪。提取参考节奏需要已授权的本地引擎。外部模型会收到所选素材预览、文字和参考片，按素材授权与隐私要求使用。
+- 规划服务需支持 Responses 结构化输出。发送流式请求，可读取 SSE 的 `response.completed` 或完整 JSON 回复。原片分析需要文件上传、删除和 `video_read`，采样帧模式需要图像输入。配音需支持 `/audio/speech`。模型配置与普通画布渠道独立。未配置模型时仍可按素材顺序粗剪。提取参考节奏需要已授权的本地引擎。外部模型会收到所选素材预览、文字和参考片，按素材授权与隐私要求使用。
 - `OPENMOTION_URL` 使用现有服务根地址，`OPENMOTION_TOKEN` 需要目标工作区的项目写入权限。只有点击「导入 OpenMotion」才会上传动效工程。所有授权用户共用此工作区。无配置时可以下载单镜工程 ZIP。该功能不包含 OpenMotion 服务器本身，也不提供双向时间线同步。
-- 默认 `firered` 镜像内置 CPU 版 PyTorch 和 TransNetV2。切换为 `lite` 可省去这些依赖。镜像依赖、平台及协议见[引擎说明](../studio-engine/README.md)。Popost 仅调用本地拆片与模板 CLI。对外提供服务前请先确认 [Popost 的附加许可](https://github.com/PopostAI/popost/blob/main/LICENSE)。
+- 默认 `firered` 镜像内置 CPU 版 PyTorch 和 TransNetV2。切换为 `lite` 可省去这些依赖。镜像依赖、平台及协议见[引擎说明](../studio-engine/README.md)。Popost 在本地执行拆片、模板填充、复刻渲染和对比。对外提供服务前请先确认 [Popost 的附加许可](https://github.com/PopostAI/popost/blob/main/LICENSE)。
 
 ### 已有连镜实例
 

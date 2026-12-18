@@ -6,7 +6,7 @@ import { remixVideo } from "./remix-video.mjs";
 import { renderCarousel } from "./carousel.mjs";
 
 const mib = 1024 * 1024;
-const maxBytes = 128 * mib;
+const maxBytes = 180 * mib;
 const sizes = new Map([
   ["3:4", [1080, 1440]],
   ["9:16", [1080, 1920]],

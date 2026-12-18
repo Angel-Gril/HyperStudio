@@ -92,6 +92,7 @@ async function checkPages(job, paths) {
   const browser = await chromium.launch({
     executablePath,
     headless: true,
+    args: process.env.CONTAINER ? ["--no-sandbox", "--disable-dev-shm-usage"] : [],
     env: { HOME: job.dir, PATH: process.env.PATH, LANG: "C.UTF-8", TMPDIR: job.dir },
   });
   const close = () => browser.close().catch(() => {});

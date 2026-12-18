@@ -7,6 +7,8 @@ import { unzipSync, strFromU8 } from "fflate";
 import { mkdir, mkdtemp, writeFile, rm, stat } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
+import { chromium } from "playwright-core";
+import { remix } from "../remix.mjs";
 import { layout } from "../carousel.mjs";
 import { reviewScores } from "../remix-video.mjs";
 import { cli } from "../runtime.mjs";
@@ -39,6 +41,20 @@ const carousel = {
   ],
 };
 const video = { kind: "video", title: "混剪" };
+
+test("复刻表单超过 180 MiB 时拒收，恰好达到上限时仍读取请求体", async () => {
+  const limit = 180 * 1024 * 1024;
+  const job = { signal: new AbortController().signal };
+  const req = {
+    headers: { "content-type": "multipart/form-data; boundary=x", "content-length": String(limit) },
+    async *iterator() {
+      yield Buffer.from("invalid form");
+    },
+  };
+  await assert.rejects(remix(req, job), { status: 400 });
+  req.headers["content-length"] = String(limit + 1);
+  await assert.rejects(remix(req, job), { status: 413 });
+});
 
 test("复刻要求服务令牌、参考片、有效页数和合法图片", async (t) => {
   const post = await setup(t);
@@ -107,6 +123,7 @@ async function unpack(t, archive) {
 const media = { skip: !process.env.STUDIO_MEDIA_TEST };
 test("图文逐页导出，校正长文本，解压后可继续编辑并导出", media, async (t) => {
   const post = await setup(t);
+  const launch = t.mock.method(chromium, "launch");
   const image = ffmpeg(
     "-f",
     "lavfi",
@@ -130,6 +147,13 @@ test("图文逐页导出，校正长文本，解压后可继续编辑并导出",
     { asset0: image },
   );
   assert.equal(res.status, 200);
+  const [options] = launch.mock.calls[0].arguments;
+  assert.deepEqual(
+    options.args,
+    process.env.CONTAINER ? ["--no-sandbox", "--disable-dev-shm-usage"] : [],
+  );
+  assert.equal(options.env.HOME, options.env.TMPDIR);
+  assert.deepEqual(Object.keys(options.env).sort(), ["HOME", "LANG", "PATH", "TMPDIR"]);
   const { files, report } = await res.json();
   assert.equal(report.corrected, true);
   assert.equal(files.length, 3);
@@ -147,6 +171,36 @@ test("图文逐页导出，校正长文本，解压后可继续编辑并导出",
   await writeFile(join(book.dir, path), html.replace("晨光", "余晖"));
   book.render("render", "--dir", "book");
   assert.ok((await stat(join(book.dir, "book/exports/p1.png"))).size > 2000);
+});
+
+test("复刻支持 300 秒参考片并逐帧质检，拒绝多出一帧的参考片", media, async (t) => {
+  const post = await setup(t);
+  const movie = (duration) =>
+    ffmpeg(
+      "-f",
+      "lavfi",
+      "-i",
+      "color=blue:s=160x90:r=1:d=" + duration,
+      "-c:v",
+      "libx264",
+      "-bf",
+      "0",
+      "-f",
+      "mp4",
+      "-movflags",
+      "frag_keyframe+empty_moov",
+    );
+  const asset0 = movie(1);
+  const invalid = await post(video, { input: movie(301), asset0 });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /300 秒/);
+  const res = await post(video, { input: movie(300), asset0 });
+  assert.equal(res.status, 200);
+  const { files } = await res.json();
+  const project = await unpack(t, files[1]);
+  const review = JSON.parse(strFromU8(project.files["review.json"]));
+  assert.equal(review.frame_ssim.length, 300 * review.fps);
+  assert.ok(review.frame_ssim.every(Number.isFinite));
 });
 
 test("视频原生填充混合素材，循环短片并逐镜比较，ZIP 再渲染", media, async (t) => {

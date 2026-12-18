@@ -90,7 +90,7 @@ async function frameReview(job, fps, frames) {
 export async function remixVideo(job, spec, assets) {
   const source = { name: "input.mp4", ext: "mp4" };
   const meta = await probe(job, source);
-  if (meta.duration > 180) throw invalid("单次复刻参考片最长 180 秒");
+  if (meta.duration > 300) throw invalid("单次复刻参考片最长 300 秒");
   const { template } = await analyze("popost", job);
   const fps = template.canvas.fps;
   if (template.shots.length > 80 || !(fps >= 1 && fps <= 60))

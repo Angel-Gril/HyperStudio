@@ -57,6 +57,7 @@ func TestPlanWithReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Assets[1].FrameJPEG = jpg.Bytes()
+	in.ReferenceFrames = []studioplan.Preview{{AtMS: 50, JPEG: jpg.Bytes()}}
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -82,6 +83,9 @@ func TestPlanWithReference(t *testing.T) {
 				if !bytes.Contains(b, []byte(key)) {
 					t.Errorf("缺少 %s", key)
 				}
+			}
+			if bytes.Count(b, []byte("data:image/jpeg;base64,")) != 1 {
+				t.Error("已上传原片时不应重复携带参考帧")
 			}
 			writeResponse(w, want, true)
 		case "DELETE /v1/files/file-test1":
@@ -134,6 +138,7 @@ func TestUpstreamFailureCleanup(t *testing.T) {
 			in, plan := fixture()
 			in.Mode = "reference"
 			in.Reference = []byte("mp4")
+			in.ReferenceFrames = []studioplan.Preview{{AtMS: 10, JPEG: thumbnail(t)}}
 			var cleaned atomic.Bool
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {

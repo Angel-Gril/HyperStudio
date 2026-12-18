@@ -208,7 +208,7 @@ func (s *Studio) read(ctx context.Context, uid, id uint64, reference bool) (*mod
 	return a, b, nil
 }
 
-// inspect 在本地抽取候选素材缩略图或参考片切点，文件路径不交给模型。
+// inspect 复用临时文件提取缩略图和参考片切点，文件路径不交给模型。
 func (s *Studio) inspect(ctx context.Context, b []byte, reference bool, times []int64) ([]studioplan.Preview, []int64) {
 	if s.frames == nil {
 		return nil, nil
@@ -222,25 +222,32 @@ func (s *Studio) inspect(ctx context.Context, b []byte, reference bool, times []
 	if e := f.Close(); err != nil || e != nil {
 		return nil, nil
 	}
-	if !reference {
-		var frames []studioplan.Preview
-		for _, ms := range times {
-			frame, e := s.frames.Frame(ctx, f.Name(), float64(ms)/1000, videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: 480})
-			if e == nil && len(frame) > 0 && len(frame) <= 256<<10 {
-				frames = append(frames, studioplan.Preview{AtMS: ms, JPEG: frame})
-			}
+	if reference && len(times) == 0 {
+		// 直传素材可能未登记时长，使用本地探测结果补齐。
+		if duration, e := s.frames.Duration(ctx, f.Name()); e == nil {
+			times = studioplan.ReferencePreviewTimes(int64(duration * 1000))
 		}
+	}
+	var frames []studioplan.Preview
+	for _, ms := range times {
+		frame, e := s.frames.Frame(ctx, f.Name(), float64(ms)/1000, videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: 480})
+		if e == nil && len(frame) > 0 && len(frame) <= 256<<10 {
+			frames = append(frames, studioplan.Preview{AtMS: ms, JPEG: frame})
+		}
+	}
+	if !reference {
 		return frames, nil
 	}
 	seconds, err := s.frames.Cuts(ctx, f.Name(), 0)
 	if err != nil {
-		return nil, nil
+		// 长片切点检测超时仍保留已经取得的参考画面。
+		return frames, nil
 	}
 	var cuts []int64
 	for _, v := range seconds[:min(len(seconds), 1000)] {
 		cuts = append(cuts, int64(v*1000))
 	}
-	return nil, cuts
+	return frames, cuts
 }
 
 // plan 只把用于选片的帧和用户授权的参考片交给导演。
@@ -263,12 +270,12 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 		in.Assets = append(in.Assets, item)
 	}
 	if r.ReferenceID != 0 {
-		_, b, err := s.read(ctx, uid, r.ReferenceID, true)
+		a, b, err := s.read(ctx, uid, r.ReferenceID, true)
 		if err != nil {
 			return nil, err
 		}
 		in.Reference = b
-		_, in.CutsMS = s.inspect(ctx, b, true, nil)
+		in.ReferenceFrames, in.CutsMS = s.inspect(ctx, b, true, studioplan.ReferencePreviewTimes(a.DurationMs))
 	}
 	plan, err := s.director.Plan(ctx, in)
 	switch {

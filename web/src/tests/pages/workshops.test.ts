@@ -10,6 +10,7 @@ import {
   toStudio,
   splitTags,
   jobIssue,
+  workIssue,
   cleanURL,
   callCount,
   parseLocalDate,
@@ -66,6 +67,39 @@ describe("工作室入口与共享素材", () => {
     expect(fromRequest(toRequest(job))).toEqual(job);
     expect(jobIssue({ ...job, assetIds: [] })).not.toBe("");
     expect(jobIssue({ ...job, assetIds: ["7"] })).not.toBe("");
+  });
+  test("复刻参考片最长 300 秒，单文件 100 MiB，含参考片的素材合计 180 MiB", () => {
+    const mib = 1024 * 1024;
+    const reference = { ...ref, durationMs: 300000, byteSize: 100 * mib };
+    const asset = { ...photo, byteSize: 79 * mib };
+    const valid = { ...w, reference, assets: [asset] };
+    expect(workIssue(valid)).toBe("");
+    expect(workIssue({ ...valid, reference: { ...reference, durationMs: 300001 } })).toContain(
+      "300 秒",
+    );
+    expect(workIssue({ ...valid, reference: { ...reference, durationMs: null } })).toBe("");
+    expect(workIssue({ ...valid, assets: [{ ...asset, byteSize: 80 * mib }] })).toContain(
+      "180 MiB",
+    );
+    expect(workIssue({ ...w, assets: [{ ...asset, byteSize: 100 * mib + 1 }] })).toContain(
+      "100 MiB",
+    );
+    expect(workIssue({ ...valid, action: "produce", seconds: 180 })).toBe("");
+    expect(workIssue({ ...valid, action: "produce", seconds: 181 })).toContain("180 秒");
+  });
+  test("图文复刻同一张配图仅计一次，不计未使用的素材", () => {
+    const asset = { ...photo, byteSize: 95 * 1024 * 1024 };
+    const page = { title: "样例", body: "", asset };
+    const work = {
+      ...w,
+      action: "carousel" as const,
+      pages: [page, page],
+      assets: [{ ...ref, byteSize: asset.byteSize }],
+    };
+    expect(workIssue(work)).toBe("");
+    expect(
+      workIssue({ ...work, pages: [page, { ...page, asset: { ...asset, id: "9" } }] }),
+    ).toContain("180 MiB");
   });
   test("图文页序、独立配图与配色在任务中往返", () => {
     const job = makeJob(

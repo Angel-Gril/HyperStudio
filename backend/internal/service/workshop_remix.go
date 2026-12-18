@@ -17,6 +17,8 @@ import (
 	"video-canvas/internal/pkg/outbound"
 )
 
+const maxRemixBytes = 180 << 20
+
 type remixPage struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
@@ -111,12 +113,12 @@ func (w *Workshops) remixBody(ctx context.Context, uid uint64, r model.WorkReque
 		if r.Action == "carousel" && a.Kind != "image" {
 			return nil, "", errcode.ErrAssetInvalid
 		}
-		if buf.Len()+len(b)+1024 > 128<<20 {
-			return nil, "", errcode.ErrAssetInvalid.WithMsg("复刻素材合计超过 128 MiB")
-		}
 		part, e := writer.CreateFormFile(field, field)
 		if e != nil {
 			return nil, "", e
+		}
+		if buf.Len()+len(b) > maxRemixBytes {
+			return nil, "", errcode.ErrAssetInvalid.WithMsg("复刻素材和表单合计不能超过 180 MiB")
 		}
 		if _, e = part.Write(b); e != nil {
 			return nil, "", e
@@ -124,6 +126,10 @@ func (w *Workshops) remixBody(ctx context.Context, uid uint64, r model.WorkReque
 	}
 	if err = writer.Close(); err != nil {
 		return nil, "", err
+	}
+	// 最后一个分隔符由 Close 写入，精确按实际请求体限制。
+	if buf.Len() > maxRemixBytes {
+		return nil, "", errcode.ErrAssetInvalid.WithMsg("复刻素材和表单合计不能超过 180 MiB")
 	}
 	return buf, writer.FormDataContentType(), nil
 }

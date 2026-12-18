@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	maxPreviewFrames = 4
-	maxPreviewBytes  = 24 << 20
+	maxPreviewFrames   = 4
+	maxReferenceFrames = 6
+	maxPreviewBytes    = 24 << 20
 )
 
 // Preview 是从素材截取的缩略图，AtMS 是当前素材内的毫秒位置。
@@ -21,10 +22,19 @@ type Preview struct {
 // PreviewTimes 把素材均分为最多四段，在各段中点抽取预览，避开首尾黑帧。
 // 不足两秒时每满半秒选一帧，比最短可剪辑时长还短则无需提取。
 func PreviewTimes(ms int64) []int64 {
+	return previewTimes(ms, maxPreviewFrames)
+}
+
+// ReferencePreviewTimes 为不支持视频上传的网关选取最多六个参考片采样时刻。
+func ReferencePreviewTimes(totalMS int64) []int64 {
+	return previewTimes(totalMS, maxReferenceFrames)
+}
+
+func previewTimes(ms, limit int64) []int64 {
 	if ms < drama.MinClipMS {
 		return nil
 	}
-	count := min(ms/drama.MinClipMS, int64(maxPreviewFrames))
+	count := min(ms/drama.MinClipMS, limit)
 	times := make([]int64, count)
 	parts := 2 * count
 	for i := range times {
@@ -39,12 +49,16 @@ func (a Asset) validPreviews(remaining *int) bool {
 	if len(a.FrameJPEG) > 0 {
 		return len(a.Frames) == 0 && takeJPEG(a.FrameJPEG, remaining)
 	}
-	if len(a.Frames) > maxPreviewFrames || len(a.Frames) > 0 && a.Kind != drama.MediaVideo {
+	if len(a.Frames) > maxPreviewFrames || len(a.Frames) > 0 && (a.Kind != drama.MediaVideo || a.Frames[len(a.Frames)-1].AtMS >= a.DurationMS) {
 		return false
 	}
+	return validFrames(a.Frames, remaining)
+}
+
+func validFrames(frames []Preview, remaining *int) bool {
 	last := int64(-1)
-	for _, frame := range a.Frames {
-		if frame.AtMS <= last || frame.AtMS >= a.DurationMS || !takeJPEG(frame.JPEG, remaining) {
+	for _, frame := range frames {
+		if frame.AtMS <= last || !takeJPEG(frame.JPEG, remaining) {
 			return false
 		}
 		last = frame.AtMS

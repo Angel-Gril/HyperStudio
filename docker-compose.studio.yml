@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     environment:
       STUDIO_USER_IDS: ${STUDIO_USER_IDS:-}
       STUDIO_PEXELS_API_KEY: ${STUDIO_PEXELS_API_KEY:-}
@@ -26,7 +28,10 @@ services:
     pull_policy: never
   web:
     image: video-canvas-studio-web:local
-    build: ./web
+    build:
+      context: ./web
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
     pull_policy: build
   agent:
     image: video-canvas-studio-agent:local
@@ -35,6 +40,9 @@ services:
   studio-engine:
     build:
       context: ./studio-engine
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        APT_MIRROR: ${APT_MIRROR:-}
       target: ${STUDIO_ENGINE_TARGET:-firered}
     environment:
       STUDIO_ENGINE_TOKEN: ${STUDIO_ENGINE_TOKEN:?STUDIO_ENGINE_TOKEN is required}

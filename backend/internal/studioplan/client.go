@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"video-canvas/internal/pkg/outbound"
@@ -21,6 +22,8 @@ const (
 	defaultModel   = "gpt-6.3-astra"
 	responseLimit  = 4 << 20
 )
+
+var errFilesUnsupported = errors.New("网关不支持文件上传")
 
 var fileIDPattern = regexp.MustCompile(`^file[-_][A-Za-z0-9_-]{1,160}$`)
 
@@ -34,8 +37,9 @@ type Config struct {
 
 // Client 通过 Responses API 规划视频，使用独立文件上传授权和视频读取工具。
 type Client struct {
-	http   *http.Client
-	config Config
+	http             *http.Client
+	config           Config
+	filesUnsupported atomic.Bool
 }
 
 // New 创建剪辑规划客户端，禁止跟随重定向以免上传内容和密钥被转发给其他站点。
@@ -71,10 +75,12 @@ func (c *Client) Plan(ctx context.Context, input Input) (plan Plan, err error) {
 	defer cancel()
 	var id string
 	if len(input.Reference) != 0 {
-		id, err = c.upload(ctx, input.Reference)
+		id, err = c.referenceID(ctx, input)
 		if err != nil {
 			return Plan{}, err
 		}
+	}
+	if id != "" {
 		defer func() {
 			if !c.remove(ctx, id) {
 				err = errors.Join(ErrCleanup, err)
@@ -89,7 +95,22 @@ func (c *Client) Plan(ctx context.Context, input Input) (plan Plan, err error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return decodePlan(data, input)
+	return decodePlan(data, input, id != "")
+}
+
+// referenceID 只缓存网关明确不支持上传的响应。无参考帧时不能悄悄丢弃用户选择的原片。
+func (c *Client) referenceID(ctx context.Context, input Input) (string, error) {
+	if !c.filesUnsupported.Load() {
+		id, err := c.upload(ctx, input.Reference)
+		if !errors.Is(err, errFilesUnsupported) {
+			return id, err
+		}
+		c.filesUnsupported.Store(true)
+	}
+	if len(input.ReferenceFrames) == 0 {
+		return "", ErrUnavailable
+	}
+	return "", nil
 }
 
 func (c *Client) configured() bool {
@@ -119,6 +140,12 @@ func (c *Client) call(ctx context.Context, method, path, contentType string, bod
 	defer resp.Body.Close()
 	if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
 		return nil, nil
+	}
+	if path == "/files" && method == http.MethodPost {
+		switch resp.StatusCode {
+		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+			return nil, errFilesUnsupported
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, ErrUnavailable

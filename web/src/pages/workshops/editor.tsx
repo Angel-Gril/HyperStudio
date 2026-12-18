@@ -261,7 +261,10 @@ export function WorkEditor({
         <>
           <Reference work={work} update={update} />
           <Materials work={work} update={update} limit={12} title="替换素材" />
-          <p className={caption}>参考 MP4 不超过 180 秒，输出静音视频。短素材可能循环补齐。</p>
+          <p className={caption}>
+            参考 MP4 最长 300 秒，单个文件最多 100 MiB。参考片、替换素材和表单合计最多 180
+            MiB。输出静音视频，短素材可能循环补齐。
+          </p>
         </>
       ) : (
         <>

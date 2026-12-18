@@ -44,15 +44,16 @@ type Asset struct {
 
 // Input 是规划任务的完整输入。原片只在用户选择参考视频模式且授权发送时由调用方提供。
 type Input struct {
-	Topic      string  `json:"topic"`
-	Mode       string  `json:"mode"`
-	Ratio      string  `json:"ratio"`
-	DurationMS int64   `json:"duration_ms"`
-	Assets     []Asset `json:"assets"`
-	Reference  []byte  `json:"-"`
-	CutsMS     []int64 `json:"cuts_ms,omitempty"`
-	Notes      string  `json:"notes,omitempty"`
-	AutoCut    bool    `json:"auto_cut,omitempty"`
+	Topic           string    `json:"topic"`
+	Mode            string    `json:"mode"`
+	Ratio           string    `json:"ratio"`
+	DurationMS      int64     `json:"duration_ms"`
+	Assets          []Asset   `json:"assets"`
+	Reference       []byte    `json:"-"`
+	ReferenceFrames []Preview `json:"-"`
+	CutsMS          []int64   `json:"cuts_ms,omitempty"`
+	Notes           string    `json:"notes,omitempty"`
+	AutoCut         bool      `json:"auto_cut,omitempty"`
 }
 
 // Plan 分别保留素材分析、脚本、发布文案和可独立重做的镜头。
@@ -101,6 +102,9 @@ func (i Input) Validate() error {
 	}
 	seen := make(map[uint64]bool, len(i.Assets))
 	remaining := maxPreviewBytes
+	if len(i.ReferenceFrames) > 0 && (len(i.Reference) == 0 || len(i.ReferenceFrames) > maxReferenceFrames || !validFrames(i.ReferenceFrames, &remaining)) {
+		return ErrInvalidInput
+	}
 	for _, asset := range i.Assets {
 		if seen[asset.ID] || !asset.valid() || !asset.validPreviews(&remaining) {
 			return ErrInvalidInput

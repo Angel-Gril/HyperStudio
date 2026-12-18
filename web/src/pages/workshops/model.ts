@@ -48,8 +48,11 @@ export function cleanURL(url: string) {
 export const isReference = (a: AssetDto) => a.kind === "video" && a.mimeType === "video/mp4";
 export const imageOK = (a: AssetDto) =>
   a.kind === "image" && ["image/jpeg", "image/png", "image/webp"].includes(a.mimeType);
+const mib = 1024 * 1024;
+const fileSizeIssue = (a: AssetDto) => (a.byteSize > 100 * mib ? "素材超过 100 MiB" : null);
 export function mediaIssue(a: AssetDto, kind: "reference" | "asset" | "image") {
-  if (a.byteSize > 100 * 1024 * 1024) return "素材超过 100 MiB";
+  const issue = fileSizeIssue(a);
+  if (issue) return issue;
   if (kind === "reference") return isReference(a) ? null : "请选择 MP4 视频";
   if (kind === "image") return imageOK(a) ? null : "请选择 JPEG、PNG 或 WebP 图片";
   return imageOK(a) || isReference(a) ? null : "需要 MP4 或 JPEG、PNG、WebP 图片";
@@ -143,6 +146,29 @@ export function jobIssue(job: Job) {
     return "时长需为 1–180 秒";
   if (!job.topic?.trim()) return "请输入主题或正文";
   return "";
+}
+/** 任务只提交 ID，在复刻或加入生产批次前用素材元数据检查限制。 */
+export function workIssue(w: Work) {
+  const issue = jobIssue(makeJob(w, w.action));
+  if (issue || (w.action !== "remix" && w.action !== "carousel")) return issue;
+  const files = new Map<string, AssetDto>();
+  if (w.action === "remix") {
+    if (w.reference) {
+      if ((w.reference.durationMs ?? 0) > 300000) return "参考片最长 300 秒";
+      files.set(w.reference.id, w.reference);
+    }
+    for (const asset of w.assets) files.set(asset.id, asset);
+  } else {
+    for (const { asset } of w.pages) if (asset) files.set(asset.id, asset);
+  }
+  let bytes = 0;
+  for (const asset of files.values()) {
+    const problem = fileSizeIssue(asset);
+    if (problem) return problem;
+    bytes += asset.byteSize ?? 0;
+  }
+  /** 表单还会增加字节，实际请求大小由服务端核验。 */
+  return bytes >= 180 * mib ? "复刻素材和表单合计不能超过 180 MiB" : "";
 }
 /** 生产计划只按调用次数预算，不估算渠道价格。 */
 export function callCount(items: Job[], runs: number) {

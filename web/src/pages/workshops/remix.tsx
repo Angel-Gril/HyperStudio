@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { enqueue } from "@/api/workshops";
 import { useLibrary, useAction, useQueue, useWork, useOpenStudio } from "./hooks";
-import { batch, jobIssue, makeJob } from "./model";
+import { batch, makeJob, workIssue } from "./model";
 import { SourceList, WorkEditor } from "./editor";
 import { Tasks } from "./tasks";
 import { Workspace, Alert, Load, box, caption, row } from "./shared";
@@ -17,10 +17,10 @@ export default function Remix() {
   const { work, setWork, update } = useWork();
   const openStudio = useOpenStudio();
   const [selected, set] = useState("");
-  const job = makeJob(work, work.action);
-  const issue = jobIssue(job);
+  const issue = workIssue(work);
   const start = () =>
     run(async () => {
+      const job = makeJob(work, work.action);
       const tasks = await enqueue(batch([job], { when: "now", runs: 1, budget: 0, feishu: false }));
       queue.add(tasks);
       set(tasks[0]?.id ?? "");

@@ -52,9 +52,9 @@ docker build --target lite -t video-canvas-studio-lite .
 
 ### 复刻视频或图文
 
-传入文本字段 `spec`（JSON 字符串）和从 `asset0` 开始连续编号的素材文件。单文件上限 100 MiB，整个请求上限 128 MiB。引擎接受 JPEG、PNG、WebP 图片及 MP4 视频。后端只发送当前用户有权使用的素材字节。返回的 `files` 数组按顺序包含成品和 `project.zip`，各项包含 `name`、`mime` 和 Base64 编码的 `data`，解码后合计不超过 160 MiB。引擎在任务结束时删除临时文件。
+传入文本字段 `spec`（JSON 字符串）和从 `asset0` 开始连续编号的素材文件。单文件上限 100 MiB，整个请求（含表单字段和分隔符）上限 180 MiB。引擎接受 JPEG、PNG、WebP 图片及 MP4 视频。后端只发送当前用户有权使用的素材字节。返回的 `files` 数组按顺序包含成品和 `project.zip`，各项包含 `name`、`mime` 和 Base64 编码的 `data`，解码后合计不超过 160 MiB。引擎在任务结束时删除临时文件。
 
-**视频**另传 `input` 参考 MP4，时长 0.5 至 180 秒，最多 80 镜和 60 fps。替换素材可以混用 1 至 12 张图片或视频。
+**视频**另传 `input` 参考 MP4，时长 0.5 至 300 秒，最多 80 镜和 60 fps。替换素材可以混用 1 至 12 张图片或视频。
 
 ```json
 {"kind":"video","title":"山间的一天"}

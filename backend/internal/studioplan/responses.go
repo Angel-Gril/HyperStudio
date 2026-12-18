@@ -1,6 +1,7 @@
 package studioplan
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -40,12 +41,17 @@ func requestBody(input Input, model, id string) ([]byte, error) {
 		sourceRule = "\n- 本次自动剪辑只能使用 asset 与 motion。优先选素材目录中的片段，若没有合适的素材，改用无需额外生成视频的动效镜头。"
 	}
 	request := object{
-		"model": model, "store": false, "instructions": instructions + sourceRule,
+		"model": model, "store": false, "stream": true, "instructions": instructions + sourceRule,
 		"text": object{"format": object{"name": "studio_edit", "type": "json_schema", "strict": true, "schema": planSchema(input.AutoCut)}},
 	}
 	if id != "" {
 		request["tools"] = []object{{"type": "video_read", "execution": "server"}}
 		content = append(content, object{"type": "input_video_reference", "execution": "server", "file_id": id})
+	} else if len(input.ReferenceFrames) > 0 {
+		request["instructions"] = instructions + sourceRule + "\n- 本次仅提供参考片采样帧和已有分析。注明采样时间和推断依据，不能声称听到声音或看过未采样画面。参考帧不可用作剪辑素材。"
+		for _, frame := range input.ReferenceFrames {
+			content = appendPreview(content, "参考片采样帧，at_ms="+strconv.FormatInt(frame.AtMS, 10), frame.JPEG)
+		}
 	}
 	request["input"] = []object{{"role": "user", "content": content}}
 	return json.Marshal(request)
@@ -96,7 +102,11 @@ type outputItem struct {
 }
 
 // decodePlan 只接受完整的模型消息。拒绝将上游诊断文字、拒答或未完成的 JSON 当作成片计划。
-func decodePlan(data []byte, input Input) (Plan, error) {
+func decodePlan(data []byte, input Input, requireVideoRead bool) (Plan, error) {
+	data = bytes.TrimSpace(data)
+	if !bytes.HasPrefix(data, []byte("{")) {
+		data = completedResponse(data)
+	}
 	var response struct {
 		Status string       `json:"status"`
 		Output []outputItem `json:"output"`
@@ -104,7 +114,7 @@ func decodePlan(data []byte, input Input) (Plan, error) {
 	if json.Unmarshal(data, &response) != nil || response.Status != "completed" {
 		return Plan{}, ErrInvalidPlan
 	}
-	if len(input.Reference) > 0 && !videoRead(response.Output) {
+	if requireVideoRead && !videoRead(response.Output) {
 		return Plan{}, ErrInvalidPlan
 	}
 	var text strings.Builder
@@ -131,6 +141,57 @@ func decodePlan(data []byte, input Input) (Plan, error) {
 		return Plan{}, err
 	}
 	return result, nil
+}
+
+// completedResponse 只使用完整完成事件里的响应，忽略增量文本。上游失败、截断或仅有 [DONE] 均不生成方案。
+func completedResponse(data []byte) []byte {
+	var payload bytes.Buffer
+	var event string
+	// 复用 call 的总字节上限，避免长单行事件受 Scanner 默认 64 KiB 限制。
+	for line := range bytes.Lines(append(data, '\n', '\n')) {
+		line = bytes.TrimRight(line, "\r\n")
+		switch {
+		case bytes.HasPrefix(line, []byte("event:")):
+			event = string(bytes.TrimSpace(line[6:]))
+		case bytes.HasPrefix(line, []byte("data:")):
+			payload.Write(bytes.TrimPrefix(line[5:], []byte(" ")))
+			payload.WriteByte('\n')
+		case len(line) == 0:
+			if payload.Len() > 0 {
+				result, done := streamEvent(event, payload.Bytes())
+				if done {
+					return result
+				}
+			}
+			event = ""
+			payload.Reset()
+		}
+	}
+	return nil
+}
+
+func streamEvent(name string, payload []byte) ([]byte, bool) {
+	var event struct {
+		Type     string          `json:"type"`
+		Response json.RawMessage `json:"response"`
+	}
+	if json.Unmarshal(payload, &event) != nil {
+		return nil, true
+	}
+	if event.Type == "" {
+		event.Type = name
+	}
+	if name != "" && name != "message" && name != event.Type {
+		return nil, true
+	}
+	switch event.Type {
+	case "response.completed":
+		return event.Response, true
+	case "error", "response.failed", "response.incomplete", "response.cancelled":
+		return nil, true
+	default:
+		return nil, false
+	}
 }
 
 // videoRead 匹配工具调用和返回，只有元数据或诊断信息不能作为已读片段的证据。

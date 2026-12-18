@@ -7,6 +7,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS build
 WORKDIR /src
 
 COPY backend/go.mod backend/go.sum ./
+ARG GOPROXY=https://proxy.golang.org,direct
 RUN go mod download
 
 COPY backend/ .

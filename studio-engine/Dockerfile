@@ -3,13 +3,21 @@
 FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci --ignore-scripts --no-fund --no-audit
+ARG NPM_REGISTRY=
+RUN if [ -n "$NPM_REGISTRY" ]; then export npm_config_registry="$NPM_REGISTRY"; fi \
+    && npm ci --ignore-scripts --no-fund --no-audit
 COPY *.mjs ./
 COPY test/ ./test/
 RUN npm test
 
 FROM node:24-bookworm-slim AS base
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# 仅替换 Debian 镜像主机，保留 debian 和 debian-security 路径及签名校验。
+ARG APT_MIRROR=
+RUN if [ -n "$APT_MIRROR" ]; then \
+      case "$APT_MIRROR" in *[!a-zA-Z0-9.:/_-]*) exit 2 ;; http://*|https://*) ;; *) exit 2 ;; esac; \
+      sed -i "s|http://deb.debian.org/|${APT_MIRROR%/}/|g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg chromium ca-certificates fonts-noto-cjk fonts-liberation tini \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

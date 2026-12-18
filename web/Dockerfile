@@ -5,7 +5,10 @@ FROM --platform=$BUILDPLATFORM oven/bun:1.3 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY patches ./patches
-RUN bun install --frozen-lockfile
+ARG NPM_REGISTRY=
+RUN if [ -n "$NPM_REGISTRY" ]; then \
+      bun install --frozen-lockfile --registry "$NPM_REGISTRY"; \
+    else bun install --frozen-lockfile; fi
 
 COPY . .
 ARG VITE_API_BASE_URL=/api/v1

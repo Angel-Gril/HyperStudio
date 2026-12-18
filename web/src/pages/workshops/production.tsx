@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/admin-ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 import { useLibrary, useAction, useQueue, useWork } from "./hooks";
-import { batch, callCount, jobIssue, labels, makeJob, type Schedule } from "./model";
+import { batch, callCount, labels, makeJob, workIssue, type Schedule } from "./model";
 import { SourceList, WorkEditor } from "./editor";
 import { Tasks } from "./tasks";
 import { Workspace, Alert, Load, box, caption, row, field, label } from "./shared";
@@ -32,7 +32,7 @@ export default function Production() {
   const jobs = works.map((w) => makeJob(w, w.action));
   const count = works.length * (options.when === "daily" ? options.runs : 1);
   const cost = callCount(jobs, options.when === "daily" ? options.runs : 1);
-  const issue = jobIssue(makeJob(work, work.action));
+  const issue = workIssue(work);
   const submit = () =>
     run(async () => {
       const data = batch(jobs, options);

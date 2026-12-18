@@ -83,6 +83,7 @@ const uploadViaProxy = async (file: File, options: UploadOptions): Promise<Asset
   formData.append("file", file);
   return mapAsset(
     await service.upload<BackendAssetDto>("/assets", formData, {
+      timeout: 10 * 60 * 1000,
       signal,
       onUploadProgress: (event) => {
         if (onProgress && event.total) onProgress(Math.floor((event.loaded / event.total) * 100));
