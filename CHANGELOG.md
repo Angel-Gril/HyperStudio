@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+### AI 剪辑闭环与 4K 拆镜提速
+
+- 新增**全局剪辑方法论（Playbook）沉淀与一键挂载**：灵感库支持 `kind = "playbook"` 类型条目，AI 剪辑工作室支持将多片归纳结果或手写剪辑方法论一键「存为方法论」，并在任意新建或历史项目中一键挂载复用。
+- 新增**全库镜头语义检索与自动召回**：新增 `GET /api/v1/studio/shots/search` 接口，支持按中文双字切分与关键词对全库已拆镜镜头做相关性打分；规划与自动出片支持勾选「自动从全库已拆镜镜头检索匹配素材」（`use_library`），自动召回匹配片段并回填素材池；镜头编排栏新增「搜全库镜头」与一键 `+插镜`。
+- 新增**缺镜批量生成与自动回填**：镜头编排工具栏新增 `<BatchGenerateShots>`，可选择站内已配置视频模型，自动融合当前方法论风格，为时间线上未绑定素材的「补镜」镜头一键批量提交生成任务并在完成后自动回填资产。
+- 优化**4K 大体积视频切点检测**：FFmpeg 场景检测（`Cuts`）增加 `scale=320:-2` 降采样并延长超时至 120s；超过 45 MiB 的大文件优先走本地降采样 FFmpeg 切点检测（无切点再回退 FireRed），避免低内存引擎容器 OOM。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.11.0/docs/prebuilt.md)操作。使用 v0.10.0 发布版的站点请先备份 PostgreSQL、Agent SQLite 与 `.env`，保留原项目名和配置，下载并校验新版 `docker-compose.release.yml` 后执行以下命令：
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.10.0] - 2026-12-19
 
 ### AI 剪辑与多模态工作流

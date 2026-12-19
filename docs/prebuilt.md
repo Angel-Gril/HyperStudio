@@ -8,7 +8,7 @@
 set -e
 mkdir hyperstudio
 cd hyperstudio
-base=https://github.com/Angel-Gril/HyperStudio/releases/download/v0.10.0
+base=https://github.com/Angel-Gril/HyperStudio/releases/download/v0.11.0
 for f in docker-compose.release.yml init-env.sh SHA256SUMS; do
   curl -fL --retry 3 "$base/$f" -o "$f" || exit 1
 done

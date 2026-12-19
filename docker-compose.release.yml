@@ -31,7 +31,7 @@ services:
       timeout: 3s
       retries: 12
   backend:
-    image: ghcr.io/angel-gril/hyperstudio-backend:v0.10.0
+    image: ghcr.io/angel-gril/hyperstudio-backend:v0.11.0
     restart: unless-stopped
     environment:
       APP_SERVER_MODE: release
@@ -109,7 +109,7 @@ services:
       plugin-runner:
         condition: service_healthy
   plugin-runner:
-    image: ghcr.io/angel-gril/hyperstudio-backend:v0.10.0
+    image: ghcr.io/angel-gril/hyperstudio-backend:v0.11.0
     logging: *id001
     restart: always
     network_mode: none
@@ -138,7 +138,7 @@ services:
       retries: 12
       start_period: 3s
   web:
-    image: ghcr.io/angel-gril/hyperstudio-web:v0.10.0
+    image: ghcr.io/angel-gril/hyperstudio-web:v0.11.0
     restart: unless-stopped
     ports:
     - ${WEB_BIND:-127.0.0.1}:${WEB_PORT:-38080}:80
@@ -146,7 +146,7 @@ services:
       backend:
         condition: service_healthy
   agent:
-    image: ghcr.io/angel-gril/hyperstudio-agent:v0.10.0
+    image: ghcr.io/angel-gril/hyperstudio-agent:v0.11.0
     logging: *id001
     restart: unless-stopped
     environment:
@@ -204,7 +204,7 @@ services:
       options:
         max-size: 20m
         max-file: '3'
-    image: ghcr.io/angel-gril/hyperstudio-engine:v0.10.0
+    image: ghcr.io/angel-gril/hyperstudio-engine:v0.11.0
 configs:
   searxng_settings:
     content: "use_default_settings: true\nserver:\n  secret_key: \"${SEARXNG_SECRET:-video-canvas-searxng}\"\n  limiter: false\n  image_proxy: false\nsearch:\n  formats:\n    - html\n    - json\n"
