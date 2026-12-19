@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### AI 剪辑与多模态工作流
+
+- 新增**长视频素材镜头语义索引**（迁移 `0100_studio_asset_shots.sql`）：支持在 AI 剪辑工作室素材池对 MP4 一键「拆镜打标」，优先使用 FireRed（TransNetV2）切分镜头（不可用时退回本地 FFmpeg 场景检测或均匀分段），调用视觉模型产出景别、主体、情绪、一句话描述与标签；Astra 规划时自动挂载镜头目录按真实切点选片。
+- 新增**参考片音画特征与多片共通点归纳**：本地 FFmpeg 提取参考片音频停顿点（`silencedetect`），支持接入可选 OpenAI 兼容 ASR 端点（`STUDIO_ASR_*`）转写带时间轴逐字稿；新增「多片归纳共通点」能力，可横向对比 2–5 条参考片生成可复用剪辑方法论模板。
+- 新增**多模型解耦配置与逐镜配音对齐**：支持独立配置 `STUDIO_VISION_*`（兼容 Responses 与 Chat Completions 网关）、`STUDIO_ASR_*` 与 `STUDIO_TTS_*`；自动出片包含逐镜旁白时按镜合成配音，并在素材允许范围内自动微调镜头时长对齐语速。
+- 修正 `.github/workflows/ci.yml` 默认分支基准为 `main`。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.10.0/docs/prebuilt.md)操作。使用 v0.9.4 发布版的站点请先备份 PostgreSQL、Agent SQLite 与 `.env`，保留原项目名和配置，下载并校验新版 `docker-compose.release.yml` 后执行以下命令（启动时自动执行迁移 `0100_studio_asset_shots.sql`）：
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.9.4] - 2026-12-18
 
 ### 剪辑与复刻
