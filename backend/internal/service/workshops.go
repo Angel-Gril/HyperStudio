@@ -95,7 +95,8 @@ func (w *Workshops) Library(ctx context.Context, uid uint64) ([]model.LibraryVie
 func (w *Workshops) Save(ctx context.Context, uid, id uint64, in model.LibraryInput) (model.LibraryView, error) {
 	// 1. 限制内容体积并拒绝错误的并发版本。
 	title := strings.TrimSpace(in.Title)
-	if title == "" || utf8.RuneCountInString(title) > 120 || (in.Kind != "inspiration" && in.Kind != "template") || len(in.Data) > 256<<10 || len(in.Data) == 0 || in.Data[0] != '{' || !json.Valid(in.Data) || (id == 0) != (in.Revision == 0) {
+	validKind := in.Kind == "inspiration" || in.Kind == "template" || in.Kind == "playbook"
+	if title == "" || utf8.RuneCountInString(title) > 120 || !validKind || len(in.Data) > 256<<10 || len(in.Data) == 0 || in.Data[0] != '{' || !json.Valid(in.Data) || (id == 0) != (in.Revision == 0) {
 		return model.LibraryView{}, errcode.ErrInvalidParams
 	}
 	// 2. 用户编号来自登录态，客户端无法指定他人空间。

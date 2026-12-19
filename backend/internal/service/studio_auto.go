@@ -83,6 +83,8 @@ func (s *Studio) Run(ctx context.Context, uid uint64, job int64, r model.StudioR
 		}
 		media[id] = *a
 	}
+	// 2. 开启全库镜头检索时先召回匹配素材并入本次可用素材集合，确保后续 prepare 放行并带回前端。
+	r.AssetIDs = s.resolveLibraryAssets(ctx, uid, r)
 	raw, err := s.plan(ctx, uid, r)
 	if err != nil {
 		return nil, err
@@ -119,6 +121,9 @@ func (s *Studio) prepare(ctx context.Context, uid uint64, r model.StudioRequest,
 				return errcode.ErrAssetNotFound
 			}
 			media[a.ID] = *a
+			if r.UseLibrary {
+				out.Assets = append(out.Assets, *a)
+			}
 			continue
 		}
 		if shot.Kind != "motion" {

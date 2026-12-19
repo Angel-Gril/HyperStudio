@@ -92,3 +92,23 @@ func (h *StudioHandler) Shots(c *gin.Context) {
 	}
 	response.OK(c, gin.H{"items": items})
 }
+
+// SearchShots 按关键词在当前用户全库已索引的镜头中检索匹配片段。
+func (h *StudioHandler) SearchShots(c *gin.Context) {
+	q := strings.TrimSpace(c.Query("q"))
+	limit := 0
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 60 {
+			response.Fail(c, errcode.ErrInvalidParams.WithMsg("limit 需为 1 至 60 的整数"))
+			return
+		}
+		limit = n
+	}
+	items, err := h.service.SearchShots(c.Request.Context(), currentUserID(c), q, limit)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, gin.H{"items": items})
+}

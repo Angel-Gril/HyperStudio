@@ -96,7 +96,7 @@ docker compose logs agent plugin-runner | grep '<编号>'
 
 | 方法 | 路由 | 说明 |
 |---|---|---|
-| GET / POST | `/api/v1/studio/library` | 本人收藏与模板。新增传 kind、title、data，见[使用指南](../docs/workshops.md) |
+| GET / POST | `/api/v1/studio/library` | 本人收藏、复刻模板与全局剪辑方法论（`kind` 取 `inspiration \| template \| playbook`）。新增传 kind、title、data，见[使用指南](../docs/workshops.md) |
 | PUT / DELETE | `/api/v1/studio/library/:id` | 修改需传 revision，删除保留素材 |
 | POST | `/api/v1/studio/collect` | 传 url 分享文本，公开媒体按权限入库 |
 | GET | `/api/v1/studio/media?q=关键词` | Pexels 搜索，返回候选列表 |
@@ -105,6 +105,7 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | GET | `/api/v1/studio/productions/:id/archive` | 通过当前账号下载 ZIP 工程二进制 |
 | GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost、zip、asr 和 tts 开关。不会返回第三方凭据 |
 | GET | `/api/v1/studio/shots?asset_ids=1,2` | 查询本人指定视频素材已生成的镜头语义索引（`{items:{asset_id:[...]}}`），最多 24 个素材 |
+| GET | `/api/v1/studio/shots/search?q=雪崩&limit=30` | 按中英文关键词在本人全库已索引镜头中检索匹配片段（`{items:[...]}`），`limit` 范围 1–60 |
 | POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered、index_shots（长视频自动拆镜打标）、synthesize（2–5 条参考片横向归纳方法论）。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
 | GET | `/api/v1/studio/jobs/:id` | 返回 pending、running、failed 或 succeeded。自动制作部分完成时 `result.warning` 提示待补环节，只有 `result.asset` 存在才表示已出片 |
 | GET / POST | `/api/v1/studio/drafts` | 列表返回 `items`，不含正文。创建传 `{title,data}`，其中 data 为不超过 2 MiB 的 JSON 对象 |

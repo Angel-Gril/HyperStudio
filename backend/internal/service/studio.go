@@ -301,7 +301,7 @@ func (s *Studio) inspect(ctx context.Context, b []byte, reference bool, times []
 // plan 只把用于选片的帧和用户授权的参考片交给导演。
 func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (json.RawMessage, error) {
 	in := studioplan.Input{AutoCut: r.Action == "produce", Mode: r.Mode, Topic: r.Topic, DurationMS: r.DurationMS, Ratio: r.Ratio, Notes: r.Notes}
-	for _, id := range r.AssetIDs {
+	for _, id := range s.resolveLibraryAssets(ctx, uid, r) {
 		a, b, err := s.read(ctx, uid, id, false)
 		if err != nil {
 			return nil, err

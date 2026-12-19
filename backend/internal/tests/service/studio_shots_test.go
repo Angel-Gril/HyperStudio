@@ -32,6 +32,21 @@ func (r *fakeShotRepo) ListByAssets(_ context.Context, uid uint64, assetIDs []ui
 	return out, nil
 }
 
+func (r *fakeShotRepo) ListAllByUser(_ context.Context, uid uint64, limit int) ([]model.StudioAssetShot, error) {
+	var out []model.StudioAssetShot
+	for _, list := range r.rows {
+		for _, row := range list {
+			if row.UserID == uid {
+				out = append(out, row)
+				if limit > 0 && len(out) >= limit {
+					return out, nil
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 func (r *fakeShotRepo) ReplaceForAsset(_ context.Context, uid, assetID uint64, shots []model.StudioAssetShot) error {
 	if r.rows == nil {
 		r.rows = map[uint64][]model.StudioAssetShot{}
@@ -244,5 +259,40 @@ func TestStudioProducePerShotVoiceAlignment(t *testing.T) {
 	}
 	if voiceClips != 2 {
 		t.Fatalf("expected 2 aligned clips on voice track, got %d", voiceClips)
+	}
+}
+
+func TestStudioSearchShotsAndUseLibrary(t *testing.T) {
+	repo := &fakeShotRepo{
+		rows: map[uint64][]model.StudioAssetShot{
+			3: {
+				{UserID: 1, AssetID: 3, ShotIndex: 0, InMS: 0, OutMS: 1500, ShotType: "远景", Subject: "雪山雪崩", Mood: "紧张", Summary: "雪山峡谷中大量积雪崩落", Tags: []byte(`["雪山","雪崩"]`)},
+				{UserID: 1, AssetID: 3, ShotIndex: 1, InMS: 1500, OutMS: 3000, ShotType: "近景", Subject: "隐蔽猞猁", Mood: "警觉", Summary: "雪地中隐蔽观察猎物的猞猁", Tags: []byte(`["动物","猞猁"]`)},
+			},
+			9: {
+				{UserID: 1, AssetID: 9, ShotIndex: 0, InMS: 0, OutMS: 3000, ShotType: "全景", Subject: "碧蓝春湖", Mood: "治愈", Summary: "阳光洒在绿树环抱的湖面上", Tags: []byte(`["春湖","森林"]`)},
+			},
+		},
+	}
+	dir := &richDirector{}
+	svc := service.NewStudio(service.StudioConfig{Users: "1"}, studioAssets{owner: 1}, dir, nil).WithShots(repo)
+
+	hits, err := svc.SearchShots(t.Context(), 1, "雪崩 猞猁", 10)
+	if err != nil || len(hits) != 2 || hits[0].AssetID != 3 {
+		t.Fatalf("SearchShots mismatch: %+v err=%v", hits, err)
+	}
+	if _, err = svc.SearchShots(t.Context(), 2, "雪崩", 10); !errors.Is(err, errcode.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden, got %v", err)
+	}
+
+	// 不手动传 AssetIDs，开启 UseLibrary 时自动按主题从全库召回匹配素材及镜头目录。
+	_, err = svc.Execute(t.Context(), 1, model.StudioRequest{
+		Action: "plan", Mode: "topic", Topic: "雪山雪崩与猞猁生存故事", Ratio: "16:9", DurationMS: 2000, UseLibrary: true,
+	})
+	if err != nil {
+		t.Fatalf("plan with UseLibrary failed: %v", err)
+	}
+	if len(dir.lastInput.Assets) == 0 || dir.lastInput.Assets[0].ID != 3 || len(dir.lastInput.Assets[0].Shots) != 2 {
+		t.Fatalf("expected auto-retrieved asset 3 with 2 shots, got %+v", dir.lastInput.Assets)
 	}
 }

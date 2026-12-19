@@ -392,7 +392,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 			TTSVoice:      os.Getenv("STUDIO_TTS_VOICE"),
 		})
 	}
-	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", MaxConcurrent: 2})).
+	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", Timeout: 120 * time.Second, MaxConcurrent: 2})).
 		WithProduction(assetSvc, canvasProjectSvc, canvasCutSvc).
 		WithShots(repository.NewStudioShotRepository(db))
 	studio.ConfigureSources(service.SourceConfig{PexelsKey: os.Getenv("STUDIO_PEXELS_API_KEY"), ResolverURL: os.Getenv("STUDIO_SOURCE_RESOLVER_URL"), ResolverToken: os.Getenv("STUDIO_SOURCE_RESOLVER_TOKEN")})

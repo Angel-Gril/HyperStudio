@@ -22,7 +22,7 @@ func (LibraryEntry) TableName() string { return "studio_library" }
 
 // LibraryInput 仅保存表单及站内引用。
 type LibraryInput struct {
-	Kind     string          `json:"kind" binding:"required,oneof=inspiration template"`
+	Kind     string          `json:"kind" binding:"required,oneof=inspiration template playbook"`
 	Title    string          `json:"title" binding:"required,max=120"`
 	Revision uint64          `json:"revision"`
 	Data     json.RawMessage `json:"data" binding:"required"`

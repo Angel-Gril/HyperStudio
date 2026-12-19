@@ -48,6 +48,9 @@ export const listAssetShots = (assetIds: string[]) =>
         asset_ids: assetIds.join(","),
       })
     : Promise.resolve({ items: {} as Record<string, AssetShot[]> });
+/** 在当前用户的全库已索引镜头中按关键词检索最匹配的镜头片段。 */
+export const searchAssetShots = (q: string, limit = 30) =>
+  service.get<{ items: AssetShot[] }>("/studio/shots/search", { q, limit });
 /** 获取个人草稿摘要。 */
 export const listDrafts = () => service.get<{ items: Omit<Draft, "data">[] }>("/studio/drafts");
 /** 恢复工作室工程和未完成任务。 */
