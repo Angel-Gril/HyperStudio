@@ -14,6 +14,7 @@ type StudioRequest struct {
 	Topic       string   `json:"topic,omitempty" binding:"max=40000"`
 	Notes       string   `json:"notes,omitempty" binding:"max=24000"`
 	AssetIDs    []uint64 `json:"asset_ids,omitempty" binding:"max=24,unique,dive,gt=0"`
+	UseLibrary  bool     `json:"use_library,omitempty"`
 	ReferenceID uint64   `json:"reference_id,omitempty"`
 	Ratio       string   `json:"ratio,omitempty"`
 	DurationMS  int64    `json:"duration_ms,omitempty"`

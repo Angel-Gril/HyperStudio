@@ -30,6 +30,8 @@ const (
 type studioShotRepo interface {
 	// ListByAssets 按当前用户和素材编号批量查询镜头索引。
 	ListByAssets(context.Context, uint64, []uint64) ([]model.StudioAssetShot, error)
+	// ListAllByUser 查询当前用户全库已索引的镜头记录。
+	ListAllByUser(context.Context, uint64, int) ([]model.StudioAssetShot, error)
 	// ReplaceForAsset 原子替换单条素材的镜头索引。
 	ReplaceForAsset(context.Context, uint64, uint64, []model.StudioAssetShot) error
 }
@@ -206,11 +208,20 @@ func (s *Studio) saveShotIndex(ctx context.Context, uid, assetID uint64, metas [
 	return views, nil
 }
 
-// detectShotSegments 优先使用 FireRed TransNetV2 拆镜，不可用时自动退回本地 FFmpeg 场景检测或均匀分段。
+// detectShotSegments 对大于 45 MiB 的 4K/长视频优先使用降采样 FFmpeg 场景切点避免小内存容器 OOM，
+// 其余短片优先使用 FireRed TransNetV2，无结果时互相兜底。
 func (s *Studio) detectShotSegments(ctx context.Context, videoBytes []byte, tmpPath string, durationMS int64) [][2]int64 {
-	points := s.fireRedCuts(ctx, videoBytes, durationMS)
-	if len(points) == 0 {
+	var points []int64
+	if len(videoBytes) > 45<<20 {
 		points = s.ffmpegCuts(ctx, tmpPath, durationMS)
+		if len(points) == 0 {
+			points = s.fireRedCuts(ctx, videoBytes, durationMS)
+		}
+	} else {
+		points = s.fireRedCuts(ctx, videoBytes, durationMS)
+		if len(points) == 0 {
+			points = s.ffmpegCuts(ctx, tmpPath, durationMS)
+		}
 	}
 	return BuildShotSegments(durationMS, points, minIndexedShotMS, maxIndexedShotsPerVideo)
 }

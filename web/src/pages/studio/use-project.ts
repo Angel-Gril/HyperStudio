@@ -16,6 +16,8 @@ import {
   type Capabilities,
   type Draft,
 } from "@/api/studio";
+import { library as listWorkshopLibrary, storeEntry } from "@/api/workshops";
+import type { Entry as LibraryEntry } from "@/api/workshops/type";
 import {
   applyResult,
   blankProject,
@@ -23,7 +25,9 @@ import {
   fromTemplate,
   lengthOf,
   makeTemplate,
+  mergeAssets,
   type Action,
+  type Plan,
   type Project,
 } from "./project";
 
@@ -46,6 +50,7 @@ export function useProject() {
   const [list, setList] = useState<Omit<Draft, "data">[]>([]);
   const [caps, setCaps] = useState<Capabilities>();
   const [shotCatalog, setShotCatalog] = useState<Record<string, AssetShot[]>>({});
+  const [playbooks, setPlaybooks] = useState<LibraryEntry[]>([]);
   const [initial] = useState(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("draft"),
   );
@@ -111,6 +116,13 @@ export function useProject() {
     void listDrafts()
       .then((v) => setList(v.items ?? []))
       .catch(() => setError("草稿列表读取失败"));
+    void listWorkshopLibrary()
+      .then((items) =>
+        setPlaybooks(
+          items.filter((e) => e.kind === "playbook" || e.data?.tags?.includes("方法论")),
+        ),
+      )
+      .catch(() => {});
   }, []);
   const videoAssetKey = p.assets
     .filter((a) => a.kind === "video")
@@ -184,11 +196,32 @@ export function useProject() {
       remember(d);
       select(d);
     });
+  const savePlaybook = (title: string, notes: string) =>
+    run(async () => {
+      const cleanNotes = notes.trim();
+      if (!cleanNotes) throw Error("请先总结或填写方法论内容再保存");
+      const cleanTitle = (title.trim() || "未命名剪辑方法论").slice(0, 120);
+      const entry = await storeEntry("playbook", {
+        title: cleanTitle,
+        url: "",
+        body: cleanNotes,
+        tags: ["方法论"],
+        assets: [],
+        action: "plan",
+        pages: [],
+        accent: "#5573EF",
+        ratio: p.ratio,
+        seconds: p.seconds,
+        voice: "",
+      });
+      setPlaybooks((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)]);
+      toast.success("已存为全局方法论配方，所有项目均可一键挂载");
+    });
   const start = (
     action: Action,
     index = 0,
     voice = "alloy",
-    extra?: { assetId?: string; assetIds?: string[] },
+    extra?: { assetId?: string; assetIds?: string[]; useLibrary?: boolean },
   ) =>
     run(async () => {
       if (pending) return;
@@ -214,6 +247,7 @@ export function useProject() {
           ratio: p.ratio,
           duration_ms: Math.round(p.seconds * 1000),
           asset_ids: assets.map((a) => Number(a.id)),
+          use_library: !!extra?.useLibrary,
           reference_id: p.mode === "reference" ? Number(p.reference?.id ?? 0) : 0,
         };
       } else if (action === "speech") {
@@ -298,6 +332,25 @@ export function useProject() {
               }
             }
             next = applyResult(p, p.job, state.result);
+            if (p.job.action === "plan") {
+              const planRes = state.result as Plan;
+              const known = new Set(next.assets.map((a) => a.id));
+              const missingIds = [
+                ...new Set(
+                  (planRes?.shots ?? [])
+                    .map((s) => (s.asset_id ? String(s.asset_id) : ""))
+                    .filter((id) => id && !known.has(id)),
+                ),
+              ];
+              if (missingIds.length) {
+                const fetched = (
+                  await Promise.all(missingIds.map((id) => getAsset(id).catch(() => null)))
+                ).filter((x): x is NonNullable<typeof x> => !!x);
+                if (fetched.length) {
+                  next = { ...next, assets: mergeAssets(next.assets, fetched) };
+                }
+              }
+            }
           } else if (state.status === "expired") {
             const record = p.completedProduction;
             const recovered =
@@ -370,6 +423,8 @@ export function useProject() {
     setError,
     caps,
     shotCatalog: videoAssetKey ? shotCatalog : {},
+    playbooks,
+    savePlaybook,
     run,
     start,
     render,

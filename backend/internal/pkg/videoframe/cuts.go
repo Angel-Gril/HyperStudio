@@ -26,12 +26,12 @@ const (
 var ptsTime = regexp.MustCompile(`pts_time:([0-9]+(?:\.[0-9]+)?)`)
 
 // Cuts 用 ffmpeg 场景检测找出镜头切点（秒，升序），不含 0 秒起点。threshold 是场景切换分数（0 到 1），
-// 不大于 0 时用 DefaultCutThreshold。视频没有切点时返回空切片。
+// 不大于 0 时用 DefaultCutThreshold。检测前先降采样至宽 320px，兼顾 4K H.265 速度与切点精度。
 func (e *Extractor) Cuts(ctx context.Context, src string, threshold float64) ([]float64, error) {
 	if threshold <= 0 || threshold >= 1 {
 		threshold = DefaultCutThreshold
 	}
-	filter := "select='gt(scene," + strconv.FormatFloat(threshold, 'f', 3, 64) + ")',showinfo"
+	filter := "scale=320:-2,select='gt(scene," + strconv.FormatFloat(threshold, 'f', 3, 64) + ")',showinfo"
 	_, stderr, err := e.runBoth(ctx, e.ffmpeg, "-hide_banner", "-protocol_whitelist", e.protocols,
 		"-i", src, "-an", "-vf", filter, "-f", "null", "-")
 	if err != nil {

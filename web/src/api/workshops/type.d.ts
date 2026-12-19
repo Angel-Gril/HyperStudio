@@ -49,8 +49,8 @@ export interface Work {
 export interface Entry {
   /** 条目编号。 */
   id: string;
-  /** 收藏或模板。 */
-  kind: "inspiration" | "template";
+  /** 收藏、模板或剪辑方法论。 */
+  kind: "inspiration" | "template" | "playbook";
   /** 用户显示标题。 */
   title: string;
   /** 版本用于防止并发覆盖。 */

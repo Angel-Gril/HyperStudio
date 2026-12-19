@@ -13,16 +13,20 @@ import {
   Plus,
   Save,
   Scissors,
+  Search,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AssetPickerDialog } from "@/components/assets/asset-picker-dialog";
+import { getAsset } from "@/api/asset";
 import type { AssetDto } from "@/api/asset/type";
+import { searchAssetShots, type AssetShot } from "@/api/studio";
 import { cn } from "@/lib/utils";
 import { useProject } from "./use-project";
 import { GenerateShot } from "./generate";
+import { BatchGenerateShots } from "./batch-generate";
 import {
   bindAsset,
   labelOf,
@@ -110,6 +114,8 @@ export default function EditingStudio() {
     setError,
     caps,
     shotCatalog,
+    playbooks,
+    savePlaybook,
     start,
     render,
     save,
@@ -122,6 +128,10 @@ export default function EditingStudio() {
     null,
   );
   const [expandedAsset, setExpandedAsset] = useState<string>("");
+  const [useLibrary, setUseLibrary] = useState(true);
+  const [shotQuery, setShotQuery] = useState("");
+  const [shotHits, setShotHits] = useState<AssetShot[]>([]);
+  const [searchingShots, setSearchingShots] = useState(false);
   const [selected, setSelected] = useState(0);
   const [narrate, setNarrate] = useState(false);
   const [voice, setVoice] = useState("alloy");
@@ -148,6 +158,40 @@ export default function EditingStudio() {
     setSelected(shots.length);
   };
   const attach = (a: AssetDto, generated = false) => update(bindAsset(p, index, a, generated));
+  const runShotSearch = async () => {
+    setSearchingShots(true);
+    try {
+      const res = await searchAssetShots(shotQuery, 20);
+      setShotHits(res.items ?? []);
+    } catch {
+      setError("检索全库镜头失败，请重试");
+    } finally {
+      setSearchingShots(false);
+    }
+  };
+  const insertIndexedShot = async (sh: AssetShot) => {
+    try {
+      let target = p.assets.find((x) => x.id === sh.asset_id);
+      if (!target) {
+        target = await getAsset(sh.asset_id);
+      }
+      const nextShot: Shot = {
+        ...newShot(Math.max(500, sh.out_ms - sh.in_ms)),
+        kind: "asset",
+        asset_id: Number(target.id),
+        in_ms: sh.in_ms,
+        out_ms: sh.out_ms,
+        title: (sh.subject || sh.shot_type || labelOf(target)).slice(0, 60),
+      };
+      update({
+        assets: mergeAssets(p.assets, [target]),
+        plan: { ...plan, shots: [...shots, nextShot] },
+      });
+      setSelected(shots.length);
+    } catch {
+      setError("无法读取该镜头所属视频，请确认素材未被删除");
+    }
+  };
   const pick = (items: AssetDto[]) => {
     if (!items.length) return;
     if (picker === "reference") update({ reference: items[0], scenes: [], notes: "" });
@@ -404,6 +448,35 @@ export default function EditingStudio() {
           </div>
           <details open={!!p.notes || undefined}>
             <summary className="cursor-pointer text-sm">结构模板与剪辑要求</summary>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select
+                aria-label="套用全局方法论"
+                className={cn(field, "flex-1 py-1.5 text-xs")}
+                value=""
+                onChange={(e) => {
+                  const chosen = playbooks.find((x) => x.id === e.target.value);
+                  if (chosen) update({ notes: chosen.data.body || chosen.title });
+                }}
+              >
+                <option value="">
+                  {playbooks.length ? "一键挂载已存方法论…" : "暂无已存方法论"}
+                </option>
+                {playbooks.map((pb) => (
+                  <option key={pb.id} value={pb.id}>
+                    {pb.title}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!p.notes.trim()}
+                onClick={() => void savePlaybook(p.title + " · 方法论", p.notes)}
+              >
+                <BookmarkPlus className="size-3.5" />
+                存为方法论
+              </Button>
+            </div>
             <textarea
               aria-label="结构模板"
               className={cn(field, "mt-2")}
@@ -420,6 +493,65 @@ export default function EditingStudio() {
               添加素材
             </Button>
           </div>
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={useLibrary}
+              onChange={(e) => setUseLibrary(e.target.checked)}
+            />
+            自动从全库已拆镜镜头检索匹配素材
+          </label>
+          <div className="flex items-center gap-1.5">
+            <input
+              aria-label="检索全库镜头"
+              className={cn(field, "py-1.5 text-xs")}
+              placeholder="搜全库镜头：如 雪崩 / 猞猁 / 森林 / 航拍"
+              value={shotQuery}
+              onChange={(e) => setShotQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void runShotSearch();
+                }
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={searchingShots}
+              onClick={() => void runShotSearch()}
+            >
+              <Search className="size-3.5" />
+            </Button>
+          </div>
+          {shotHits.length > 0 && (
+            <div className="bg-muted/40 max-h-36 space-y-1 overflow-auto rounded-lg p-2 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className={caption}>全库命中 {shotHits.length} 个镜头</span>
+                <button type="button" className={caption} onClick={() => setShotHits([])}>
+                  收起
+                </button>
+              </div>
+              {shotHits.map((sh) => (
+                <div key={sh.id} className="flex items-center gap-2">
+                  <span className="text-muted-foreground shrink-0 tabular-nums">
+                    #{sh.asset_id} {seconds(sh.in_ms)}–{seconds(sh.out_ms)}s
+                  </span>
+                  <span className="flex-1 truncate">
+                    {sh.shot_type ? `[${sh.shot_type}] ` : ""}
+                    {sh.subject || sh.summary}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-primary shrink-0 hover:underline"
+                    onClick={() => void insertIndexedShot(sh)}
+                  >
+                    +插镜
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="max-h-52 space-y-1 overflow-auto">
             {!p.assets.length && (
               <button
@@ -498,7 +630,7 @@ export default function EditingStudio() {
             disabled={!caps?.astra || !planValid || p.seconds < 1 || p.seconds > 1800}
             onClick={() => {
               setSelected(0);
-              void start("plan");
+              void start("plan", 0, "alloy", { useLibrary });
             }}
           >
             <Sparkles />
@@ -521,7 +653,7 @@ export default function EditingStudio() {
               }
               onClick={() => {
                 setSelected(0);
-                void start("produce", 0, narrate ? voice : "");
+                void start("produce", 0, narrate ? voice : "", { useLibrary });
               }}
             >
               <Clapperboard />
@@ -560,6 +692,13 @@ export default function EditingStudio() {
               <BookmarkPlus />
               存为模板
             </Button>
+            <BatchGenerateShots
+              shots={shots}
+              ratio={p.ratio}
+              styleNotes={p.notes}
+              disabled={locked}
+              onBind={(shotIndex, a) => update(bindAsset(p, shotIndex, a, true))}
+            />
           </div>
           <div className="max-h-80 space-y-1 overflow-y-auto">
             {!shots.length && (

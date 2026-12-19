@@ -188,6 +188,7 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		if h.Studio != nil {
 			auth.GET("/studio/capabilities", h.Studio.Capabilities)
 			auth.GET("/studio/shots", h.Studio.Shots)
+			auth.GET("/studio/shots/search", h.Studio.SearchShots)
 			auth.POST("/studio/jobs", h.Studio.Submit)
 			auth.GET("/studio/jobs/:id", h.Studio.Status)
 		}
