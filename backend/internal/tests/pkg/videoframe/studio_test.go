@@ -3,8 +3,25 @@ package videoframe_test
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"video-canvas/internal/pkg/videoframe"
 )
+
+func TestParseAudioPauses(t *testing.T) {
+	log := `
+[silencedetect @ 0x1] silence_start: 3.120
+[silencedetect @ 0x1] silence_end: 3.900 | silence_duration: 0.780
+[silencedetect @ 0x1] silence_start: 3.250
+[silencedetect @ 0x1] silence_start: 12.5
+`
+	got := videoframe.ParseAudioPauses(log)
+	want := []int64{3120, 12500}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ParseAudioPauses got %v want %v", got, want)
+	}
+}
 
 func TestStudioOutputCheck(t *testing.T) {
 	e := needFFmpeg(t)

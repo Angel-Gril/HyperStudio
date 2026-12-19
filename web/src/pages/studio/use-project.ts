@@ -8,9 +8,11 @@ import {
   capabilities,
   getDraft,
   getJob,
+  listAssetShots,
   listDrafts,
   saveDraft,
   submitJob,
+  type AssetShot,
   type Capabilities,
   type Draft,
 } from "@/api/studio";
@@ -43,6 +45,7 @@ export function useProject() {
   const [draft, setDraft] = useState<Draft>();
   const [list, setList] = useState<Omit<Draft, "data">[]>([]);
   const [caps, setCaps] = useState<Capabilities>();
+  const [shotCatalog, setShotCatalog] = useState<Record<string, AssetShot[]>>({});
   const [initial] = useState(() =>
     typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("draft"),
   );
@@ -109,6 +112,24 @@ export function useProject() {
       .then((v) => setList(v.items ?? []))
       .catch(() => setError("草稿列表读取失败"));
   }, []);
+  const videoAssetKey = p.assets
+    .filter((a) => a.kind === "video")
+    .map((a) => a.id)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    const ids = videoAssetKey ? videoAssetKey.split(",") : [];
+    if (!ids.length) return;
+    let disposed = false;
+    void listAssetShots(ids)
+      .then((res) => {
+        if (!disposed) setShotCatalog(res.items ?? {});
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [videoAssetKey]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -163,7 +184,12 @@ export function useProject() {
       remember(d);
       select(d);
     });
-  const start = (action: Action, index = 0, voice = "alloy") =>
+  const start = (
+    action: Action,
+    index = 0,
+    voice = "alloy",
+    extra?: { assetId?: string; assetIds?: string[] },
+  ) =>
     run(async () => {
       if (pending) return;
       const shot = p.plan.shots[index];
@@ -201,6 +227,14 @@ export function useProject() {
         body = { action, topic, voice };
       } else if (action === "popost" || action === "firered") {
         body = { action, reference_id: Number(p.reference?.id) };
+      } else if (action === "index_shots") {
+        const target = Number(extra?.assetId ?? 0);
+        if (!target) throw Error("请选择要拆镜的视频素材");
+        body = { action, reference_id: target };
+      } else if (action === "synthesize") {
+        const ids = (extra?.assetIds ?? []).map(Number).filter((n) => n > 0);
+        if (ids.length < 2 || ids.length > 5) throw Error("请选择 2 至 5 条 MP4 参考视频");
+        body = { action, topic: p.topic, asset_ids: ids };
       } else {
         if (!shot.title.trim() || lengthOf(shot) < 500 || lengthOf(shot) > 60000)
           throw Error("请填写动效标题，单段需为 0.5 至 60 秒");
@@ -257,6 +291,12 @@ export function useProject() {
             if (p.job.action === "produce")
               failure = (state.result as { warning?: string }).warning ?? "";
             if (p.job.action === "archive") downloadArchive(state.result);
+            if (p.job.action === "index_shots") {
+              const res = state.result as { asset_id?: string; shots?: AssetShot[] };
+              if (res?.asset_id && Array.isArray(res.shots)) {
+                setShotCatalog((prev) => ({ ...prev, [res.asset_id!]: res.shots! }));
+              }
+            }
             next = applyResult(p, p.job, state.result);
           } else if (state.status === "expired") {
             const record = p.completedProduction;
@@ -329,6 +369,7 @@ export function useProject() {
     error,
     setError,
     caps,
+    shotCatalog: videoAssetKey ? shotCatalog : {},
     run,
     start,
     render,

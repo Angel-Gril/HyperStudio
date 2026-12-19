@@ -41,6 +41,7 @@ type Studio struct {
 	frames     *videoframe.Extractor
 	http       *http.Client
 	production *production
+	shots      studioShotRepo
 	sources    SourceConfig
 	workshops  *Workshops
 }
@@ -83,6 +84,14 @@ func (s *Studio) Capabilities(ctx context.Context, uid uint64) model.StudioCapab
 		}
 	}
 	c.Astra = s.director != nil
+	if asr, ok := s.director.(studioTranscriber); ok {
+		c.ASR = asr.ASREnabled()
+	}
+	if tts, ok := s.director.(studioTTSChecker); ok {
+		c.TTS = tts.TTSEnabled()
+	} else if _, ok := s.director.(studioVoice); ok {
+		c.TTS = true
+	}
 	return c
 }
 
@@ -106,6 +115,19 @@ func (s *Studio) Check(uid uint64, r model.StudioRequest) (string, error) {
 		return s.checkProduction(r)
 	case "plan":
 		return s.checkPlan(r)
+	case "index_shots":
+		if r.ReferenceID == 0 && len(r.AssetIDs) == 0 {
+			return "", errcode.ErrInvalidParams
+		}
+		return "index_shots", nil
+	case "synthesize":
+		if len(r.AssetIDs) < 2 || len(r.AssetIDs) > 5 {
+			return "", errcode.ErrInvalidParams.WithMsg("请选择 2 至 5 条 MP4 参考视频进行共通点归纳")
+		}
+		if _, ok := s.director.(studioStyleSynthesizer); !ok {
+			return "", errcode.ErrStudioUnavailable.WithMsg("未配置 Astra")
+		}
+		return "synthesize", nil
 	case "popost", "firered":
 		if r.ReferenceID == 0 {
 			return "", errcode.ErrInvalidParams
@@ -168,6 +190,12 @@ func (s *Studio) Execute(ctx context.Context, uid uint64, r model.StudioRequest)
 	}
 	if r.Action == "plan" {
 		return s.plan(ctx, uid, r)
+	}
+	if r.Action == "index_shots" {
+		return s.indexShots(ctx, uid, r)
+	}
+	if r.Action == "synthesize" {
+		return s.synthesizeStyle(ctx, uid, r)
 	}
 	var data []byte
 	if r.Action == "popost" || r.Action == "firered" {
@@ -269,6 +297,8 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 		}
 		in.Assets = append(in.Assets, item)
 	}
+	// 自动挂载素材池里已建立的镜头语义目录，让导演按真实切点挑镜。
+	s.attachIndexedShots(ctx, uid, in.Assets)
 	if r.ReferenceID != 0 {
 		a, b, err := s.read(ctx, uid, r.ReferenceID, true)
 		if err != nil {
@@ -276,6 +306,7 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 		}
 		in.Reference = b
 		in.ReferenceFrames, in.CutsMS = s.inspect(ctx, b, true, studioplan.ReferencePreviewTimes(a.DurationMs))
+		in.PausesMS, in.Transcript = s.enrichReferenceAudio(ctx, b)
 	}
 	plan, err := s.director.Plan(ctx, in)
 	switch {

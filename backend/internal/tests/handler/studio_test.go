@@ -32,6 +32,7 @@ func TestStudioHTTP(t *testing.T) {
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set(middleware.CtxUserIDKey, uint(1)) })
 	r.GET("/caps", h.Capabilities)
+	r.GET("/shots", h.Shots)
 	r.POST("/jobs", h.Submit)
 	r.GET("/jobs/:id", h.Status)
 	for _, tc := range []struct {
@@ -39,7 +40,16 @@ func TestStudioHTTP(t *testing.T) {
 		code       int
 		want       string
 	}{
-		{"/caps", "", 200, "astra"}, {"/jobs", `{}`, 400, "10001"}, {"/jobs", `{"action":"popost","reference_id":2}`, 202, `"job_id":"7"`}, {"/jobs", `{"action":"plan","mode":"topic","topic":"test","ratio":"9:16","duration_ms":3000}`, 503, "未配置"}, {"/jobs/7", "", 200, "pending"}, {"/jobs/9", "", 404, "40007"},
+		{"/caps", "", 200, "astra"},
+		{"/shots?asset_ids=3,4", "", 200, `"items":{}`},
+		{"/shots?asset_ids=abc", "", 400, "10001"},
+		{"/jobs", `{}`, 400, "10001"},
+		{"/jobs", `{"action":"popost","reference_id":2}`, 202, `"job_id":"7"`},
+		{"/jobs", `{"action":"index_shots","reference_id":2}`, 202, `"job_id":"7"`},
+		{"/jobs", `{"action":"synthesize","asset_ids":[2]}`, 400, "10001"},
+		{"/jobs", `{"action":"plan","mode":"topic","topic":"test","ratio":"9:16","duration_ms":3000}`, 503, "未配置"},
+		{"/jobs/7", "", 200, "pending"},
+		{"/jobs/9", "", 404, "40007"},
 	} {
 		method := "GET"
 		if tc.body != "" {

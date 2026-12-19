@@ -374,9 +374,27 @@ func NewApp(cfg *config.Config) (*App, error) {
 		Plan(context.Context, studioplan.Input) (studioplan.Plan, error)
 	}
 	if key := os.Getenv("STUDIO_OPENAI_API_KEY"); key != "" {
-		director = studioplan.New(studioplan.Config{APIKey: key, BaseURL: os.Getenv("STUDIO_OPENAI_BASE_URL"), Model: os.Getenv("STUDIO_OPENAI_MODEL"), VoiceModel: os.Getenv("STUDIO_VOICE_MODEL")})
+		director = studioplan.New(studioplan.Config{
+			APIKey:        key,
+			BaseURL:       os.Getenv("STUDIO_OPENAI_BASE_URL"),
+			Model:         os.Getenv("STUDIO_OPENAI_MODEL"),
+			VoiceModel:    os.Getenv("STUDIO_VOICE_MODEL"),
+			VisionAPIKey:  os.Getenv("STUDIO_VISION_API_KEY"),
+			VisionBaseURL: os.Getenv("STUDIO_VISION_BASE_URL"),
+			VisionModel:   os.Getenv("STUDIO_VISION_MODEL"),
+			VisionAPI:     os.Getenv("STUDIO_VISION_API"),
+			ASRAPIKey:     os.Getenv("STUDIO_ASR_API_KEY"),
+			ASRBaseURL:    os.Getenv("STUDIO_ASR_BASE_URL"),
+			ASRModel:      os.Getenv("STUDIO_ASR_MODEL"),
+			TTSAPIKey:     os.Getenv("STUDIO_TTS_API_KEY"),
+			TTSBaseURL:    os.Getenv("STUDIO_TTS_BASE_URL"),
+			TTSModel:      os.Getenv("STUDIO_TTS_MODEL"),
+			TTSVoice:      os.Getenv("STUDIO_TTS_VOICE"),
+		})
 	}
-	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", MaxConcurrent: 2})).WithProduction(assetSvc, canvasProjectSvc, canvasCutSvc)
+	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", MaxConcurrent: 2})).
+		WithProduction(assetSvc, canvasProjectSvc, canvasCutSvc).
+		WithShots(repository.NewStudioShotRepository(db))
 	studio.ConfigureSources(service.SourceConfig{PexelsKey: os.Getenv("STUDIO_PEXELS_API_KEY"), ResolverURL: os.Getenv("STUDIO_SOURCE_RESOLVER_URL"), ResolverToken: os.Getenv("STUDIO_SOURCE_RESOLVER_TOKEN")})
 	taskQueue, queueConn, err := newTaskQueue(cfg, db, taskSvc, executor, assetSvc, settingsSvc, dramaSvc, stepSvc, marketingSvc, storyboardSvc, composeSvc, canvasCutSvc, dramaImportSvc, canvasShareSvc, assetVariantSvc, studio)
 	if err != nil {

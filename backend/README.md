@@ -103,8 +103,9 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | GET / POST | `/api/v1/studio/productions` | 任务列表与生产排期，见 [WorkBatch](internal/model/workshops.go) |
 | POST | `/api/v1/studio/productions/:id/:action` | cancel 取消单项，stop 取消整批待执行项，retry 重新提交失败项 |
 | GET | `/api/v1/studio/productions/:id/archive` | 通过当前账号下载 ZIP 工程二进制 |
-| GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost 和 zip 开关。不会返回第三方凭据 |
-| POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
+| GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost、zip、asr 和 tts 开关。不会返回第三方凭据 |
+| GET | `/api/v1/studio/shots?asset_ids=1,2` | 查询本人指定视频素材已生成的镜头语义索引（`{items:{asset_id:[...]}}`），最多 24 个素材 |
+| POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered、index_shots（长视频自动拆镜打标）、synthesize（2–5 条参考片横向归纳方法论）。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
 | GET | `/api/v1/studio/jobs/:id` | 返回 pending、running、failed 或 succeeded。自动制作部分完成时 `result.warning` 提示待补环节，只有 `result.asset` 存在才表示已出片 |
 | GET / POST | `/api/v1/studio/drafts` | 列表返回 `items`，不含正文。创建传 `{title,data}`，其中 data 为不超过 2 MiB 的 JSON 对象 |
 | GET / PUT / DELETE | `/api/v1/studio/drafts/:id` | 更新使用 `{title,data,revision}`。删除携带 `?revision=`。版本冲突返回 409 |
