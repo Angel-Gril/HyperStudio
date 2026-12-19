@@ -3,10 +3,13 @@ package handler
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"video-canvas/internal/model"
+	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/response"
 	"video-canvas/internal/service"
 )
@@ -58,4 +61,34 @@ func (h *StudioHandler) Status(c *gin.Context) {
 		return
 	}
 	response.OK(c, status)
+}
+
+// Shots 查询本人指定素材集合已生成的镜头语义索引。
+func (h *StudioHandler) Shots(c *gin.Context) {
+	raw := strings.TrimSpace(c.Query("asset_ids"))
+	var ids []uint64
+	if raw != "" {
+		seen := map[uint64]bool{}
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.ParseUint(part, 10, 64)
+			if err != nil || id == 0 {
+				response.Fail(c, errcode.ErrInvalidParams.WithMsg("素材编号格式有误"))
+				return
+			}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	items, err := h.service.ListShots(c.Request.Context(), currentUserID(c), ids)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, gin.H{"items": items})
 }

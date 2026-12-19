@@ -109,6 +109,7 @@ export default function EditingStudio() {
     error,
     setError,
     caps,
+    shotCatalog,
     start,
     render,
     save,
@@ -117,7 +118,10 @@ export default function EditingStudio() {
     duplicate,
     retry,
   } = useProject();
-  const [picker, setPicker] = useState<"reference" | "assets" | "replace" | null>(null);
+  const [picker, setPicker] = useState<"reference" | "synthesize" | "assets" | "replace" | null>(
+    null,
+  );
+  const [expandedAsset, setExpandedAsset] = useState<string>("");
   const [selected, setSelected] = useState(0);
   const [narrate, setNarrate] = useState(false);
   const [voice, setVoice] = useState("alloy");
@@ -147,7 +151,13 @@ export default function EditingStudio() {
   const pick = (items: AssetDto[]) => {
     if (!items.length) return;
     if (picker === "reference") update({ reference: items[0], scenes: [], notes: "" });
-    else if (picker === "replace") attach(items[0]);
+    else if (picker === "synthesize") {
+      if (items.length < 2 || items.length > 5) {
+        setError("请选择 2 至 5 条 MP4 参考视频进行共通点归纳");
+        return;
+      }
+      void start("synthesize", 0, "", { assetIds: items.map((x) => x.id) });
+    } else if (picker === "replace") attach(items[0]);
     else update({ assets: mergeAssets(p.assets, items) });
   };
   const planValid = p.mode === "reference" ? !!p.reference || !!p.notes.trim() : !!p.topic.trim();
@@ -170,6 +180,8 @@ export default function EditingStudio() {
         openmotion: "导入工程",
         popost: "提取模板",
         firered: "识别切点",
+        index_shots: "拆镜打标",
+        synthesize: "多片归纳",
       }[p.job.action]
     : locked && !busy
       ? "视频导出"
@@ -268,6 +280,8 @@ export default function EditingStudio() {
             ["FireRed", caps.firered],
             ["Popost", caps.popost],
             ["工程包", caps.zip],
+            ["语音转写", caps.asr],
+            ["配音", caps.tts],
           ].map(
             ([name, ok]) =>
               ok && (
@@ -347,6 +361,15 @@ export default function EditingStudio() {
                     {a === "popost" ? "Popost 提取模板" : "FireRed 拆镜"}
                   </Button>
                 ))}
+                <Button
+                  size="sm"
+                  disabled={!caps?.astra}
+                  variant="outline"
+                  onClick={() => setPicker("synthesize")}
+                >
+                  <Sparkles />
+                  多片归纳共通点
+                </Button>
               </div>
               <p className={caption}>
                 参考 MP4 上限 100 MiB。
@@ -406,27 +429,69 @@ export default function EditingStudio() {
                 上传素材或从个人资产库选取
               </button>
             )}
-            {p.assets.map((a) => (
-              <div key={a.id} className="flex items-center gap-2 text-xs">
-                <span className={caption}>
-                  {{ image: "图片", video: "视频", audio: "音频" }[a.kind]}
-                </span>
-                <span className="flex-1 truncate">{labelOf(a)}</span>
-                <button
-                  aria-label={"移除" + labelOf(a)}
-                  className="p-1"
-                  onClick={() =>
-                    update({
-                      assets: p.assets.filter((x) => x.id !== a.id),
-                      voice: p.voice === a.id ? "" : p.voice,
-                      music: p.music === a.id ? "" : p.music,
-                    })
-                  }
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            ))}
+            {p.assets.map((a) => {
+              const indexed = shotCatalog[a.id] ?? [];
+              const expanded = expandedAsset === a.id;
+              return (
+                <div key={a.id} className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className={caption}>
+                      {{ image: "图片", video: "视频", audio: "音频" }[a.kind]}
+                    </span>
+                    <span className="flex-1 truncate">{labelOf(a)}</span>
+                    {a.kind === "video" && a.mimeType === "video/mp4" && (
+                      <>
+                        {indexed.length > 0 && (
+                          <button
+                            type="button"
+                            className="bg-muted hover:bg-muted/80 rounded px-1.5 py-0.5 text-[11px] tabular-nums"
+                            onClick={() => setExpandedAsset(expanded ? "" : a.id)}
+                          >
+                            {indexed.length} 镜
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="text-primary hover:underline text-[11px]"
+                          onClick={() => void start("index_shots", 0, "", { assetId: a.id })}
+                        >
+                          {indexed.length > 0 ? "重拆" : "拆镜打标"}
+                        </button>
+                      </>
+                    )}
+                    <button
+                      aria-label={"移除" + labelOf(a)}
+                      className="p-1"
+                      onClick={() =>
+                        update({
+                          assets: p.assets.filter((x) => x.id !== a.id),
+                          voice: p.voice === a.id ? "" : p.voice,
+                          music: p.music === a.id ? "" : p.music,
+                        })
+                      }
+                    >
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                  {expanded && indexed.length > 0 && (
+                    <div className="bg-muted/40 max-h-36 space-y-1 overflow-auto rounded-lg p-2 text-[11px]">
+                      {indexed.map((sh) => (
+                        <div key={sh.id || sh.shot_index} className="flex gap-2">
+                          <span className="text-muted-foreground shrink-0 tabular-nums">
+                            {seconds(sh.in_ms)}–{seconds(sh.out_ms)}s
+                          </span>
+                          <span className="truncate">
+                            {sh.shot_type ? `[${sh.shot_type}] ` : ""}
+                            {sh.subject || sh.summary || "已切分镜头"}
+                            {sh.subject && sh.summary ? " · " + sh.summary : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <Button
             className="w-full"
@@ -817,10 +882,10 @@ export default function EditingStudio() {
         onOpenChange={(v) => {
           if (!v) setPicker(null);
         }}
-        kind={picker === "reference" ? "video" : undefined}
-        limit={picker === "assets" ? 24 : 1}
+        kind={picker === "reference" || picker === "synthesize" ? "video" : undefined}
+        limit={picker === "assets" ? 24 : picker === "synthesize" ? 5 : 1}
         reasonOf={(a) =>
-          picker === "reference" && a.mimeType !== "video/mp4"
+          (picker === "reference" || picker === "synthesize") && a.mimeType !== "video/mp4"
             ? "请选择 MP4"
             : picker === "replace" && a.kind === "audio"
               ? "请选择图片或视频"

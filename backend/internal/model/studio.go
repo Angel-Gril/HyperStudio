@@ -4,7 +4,7 @@ import "encoding/json"
 
 // StudioRequest 只允许引用当前用户的素材编号，不接受客户端提供的执行命令或下载地址。
 type StudioRequest struct {
-	Action      string   `json:"action" binding:"required,oneof=plan produce speech popost firered hyperframes archive openmotion"`
+	Action      string   `json:"action" binding:"required,oneof=plan produce speech popost firered hyperframes archive openmotion index_shots synthesize"`
 	VoiceID     uint64   `json:"voice_id,omitempty"`
 	MusicID     uint64   `json:"music_id,omitempty"`
 	Mute        bool     `json:"mute,omitempty"`
@@ -31,6 +31,8 @@ type StudioCapabilities struct {
 	Popost      bool `json:"popost"`
 	FireRed     bool `json:"firered"`
 	ZIP         bool `json:"zip"`
+	ASR         bool `json:"asr"`
+	TTS         bool `json:"tts"`
 }
 
 // StudioStatus 由队列持久化任务输出，视频只返回已入库的素材信息。

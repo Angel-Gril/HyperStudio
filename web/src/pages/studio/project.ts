@@ -1,5 +1,6 @@
 import type { AssetDto, BackendAssetDto } from "@/api/asset/type";
 import { mapAsset } from "@/api/asset";
+import type { StylePlaybook } from "@/api/studio";
 import { emptyTimeline, mainTrack, normalize, textClip } from "@/components/timeline-editor/model";
 import { cutClip } from "@/utils/canvas/cut-timeline";
 import { planAssetNodes } from "@/utils/canvas/asset-nodes";
@@ -33,7 +34,9 @@ export type Action =
   | "openmotion"
   | "archive"
   | "popost"
-  | "firered";
+  | "firered"
+  | "index_shots"
+  | "synthesize";
 /** 轮询恢复时定位原镜头。 */
 export type Job = { id: string; action: Action; index: number };
 /** 一次服务器导出对应一个独立的可编辑画布。 */
@@ -192,6 +195,21 @@ export function bindAsset(p: Project, index: number, a: AssetDto, generated = fa
   return { ...p, assets: mergeAssets(p.assets, [a]), plan: { ...p.plan, shots } };
 }
 
+/** 将多片归纳出的方法论整理成可直接供 Astra 遵循的结构化剪辑说明。 */
+export function formatPlaybookNotes(pb: StylePlaybook): string {
+  return [
+    pb.title ? "【方法论】" + pb.title : "",
+    pb.common_patterns ? "共通规律：" + pb.common_patterns : "",
+    pb.pacing_rules ? "节奏规则：" + pb.pacing_rules : "",
+    pb.narrative_arc ? "叙事弧线：" + pb.narrative_arc : "",
+    pb.voiceover_style ? "旁白风格：" + pb.voiceover_style : "",
+    pb.editing_notes ? "剪辑指令：" + pb.editing_notes : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 24000);
+}
+
 /** 所有异步结果只影响发起的步骤。 */
 export function applyResult(p: Project, job: Job, result: unknown): Project {
   const next = { ...p, job: undefined, completedProduction: undefined };
@@ -253,6 +271,20 @@ export function applyResult(p: Project, job: Job, result: unknown): Project {
       return {
         ...next,
         motionProject: data.project_id,
+      };
+    }
+    case "index_shots":
+      return next;
+    case "synthesize": {
+      const pb = result as StylePlaybook;
+      const notes = formatPlaybookNotes(pb);
+      return {
+        ...next,
+        notes,
+        plan: {
+          ...p.plan,
+          analysis: p.plan.analysis || notes,
+        },
       };
     }
     case "archive":

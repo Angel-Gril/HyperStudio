@@ -28,11 +28,23 @@ var errFilesUnsupported = errors.New("网关不支持文件上传")
 var fileIDPattern = regexp.MustCompile(`^file[-_][A-Za-z0-9_-]{1,160}$`)
 
 // Config 来自服务端的固定配置，BaseURL 包含 /v1，不接受用户请求传入的地址。
+// Vision / ASR / TTS 为可选独立端点，留空时按需回退到主模型或停用对应增强能力。
 type Config struct {
-	APIKey     string
-	BaseURL    string
-	Model      string
-	VoiceModel string
+	APIKey        string
+	BaseURL       string
+	Model         string
+	VoiceModel    string
+	VisionAPIKey  string
+	VisionBaseURL string
+	VisionModel   string
+	VisionAPI     string // responses（默认）或 chat_completions（兼容千问等网关）
+	ASRAPIKey     string
+	ASRBaseURL    string
+	ASRModel      string
+	TTSAPIKey     string
+	TTSBaseURL    string
+	TTSModel      string
+	TTSVoice      string
 }
 
 // Client 通过 Responses API 规划视频，使用独立文件上传授权和视频读取工具。
@@ -57,6 +69,17 @@ func New(cfg Config) *Client {
 	if cfg.VoiceModel == "" {
 		cfg.VoiceModel = defaultVoiceModel
 	}
+	cfg.VisionAPIKey = strings.TrimSpace(cfg.VisionAPIKey)
+	cfg.VisionBaseURL = strings.TrimRight(strings.TrimSpace(cfg.VisionBaseURL), "/")
+	cfg.VisionModel = strings.TrimSpace(cfg.VisionModel)
+	cfg.VisionAPI = strings.ToLower(strings.TrimSpace(cfg.VisionAPI))
+	cfg.ASRAPIKey = strings.TrimSpace(cfg.ASRAPIKey)
+	cfg.ASRBaseURL = strings.TrimRight(strings.TrimSpace(cfg.ASRBaseURL), "/")
+	cfg.ASRModel = strings.TrimSpace(cfg.ASRModel)
+	cfg.TTSAPIKey = strings.TrimSpace(cfg.TTSAPIKey)
+	cfg.TTSBaseURL = strings.TrimRight(strings.TrimSpace(cfg.TTSBaseURL), "/")
+	cfg.TTSModel = strings.TrimSpace(cfg.TTSModel)
+	cfg.TTSVoice = strings.TrimSpace(cfg.TTSVoice)
 	client := outbound.Client("studio.plan", nil)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{http: client, config: cfg}
@@ -113,15 +136,31 @@ func (c *Client) referenceID(ctx context.Context, input Input) (string, error) {
 	return "", nil
 }
 
-func (c *Client) configured() bool {
-	u, err := url.Parse(c.config.BaseURL)
-	return err == nil && c.config.APIKey != "" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+func validEndpoint(baseURL, apiKey string) bool {
+	u, err := url.Parse(baseURL)
+	return err == nil && apiKey != "" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
 		(u.Scheme == "https" || u.Scheme == "http")
 }
 
-// call 只向配置中的站点发请求。上游原始响应和 URL 不进入用户错误或负载日志。
+func (c *Client) configured() bool {
+	return validEndpoint(c.config.BaseURL, c.config.APIKey)
+}
+
+// call 只向主配置中的站点发请求。上游原始响应和 URL 不进入用户错误或负载日志。
 func (c *Client) call(ctx context.Context, method, path, contentType string, body io.Reader, length int) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.config.BaseURL+path, body)
+	limit := responseLimit
+	if path == speechPath {
+		limit = voiceBytes
+	}
+	return c.callAt(ctx, c.config.BaseURL, c.config.APIKey, method, path, contentType, body, length, limit)
+}
+
+// callAt 向经过校验的固定服务端端点发请求，统一处理大小上限与脱敏错误。
+func (c *Client) callAt(ctx context.Context, baseURL, apiKey, method, path, contentType string, body io.Reader, length, limit int) ([]byte, error) {
+	if !validEndpoint(baseURL, apiKey) {
+		return nil, ErrUnavailable
+	}
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -129,7 +168,7 @@ func (c *Client) call(ctx context.Context, method, path, contentType string, bod
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	req.Header.Set("Authorization", "Bearer "+apiKey)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -149,10 +188,6 @@ func (c *Client) call(ctx context.Context, method, path, contentType string, bod
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, ErrUnavailable
-	}
-	limit := responseLimit
-	if path == speechPath {
-		limit = voiceBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil || len(data) > limit {

@@ -104,4 +104,30 @@ describe("工作室剪辑", () => {
     expect(p.plan.shots[1].asset_id).toBe(7);
     expect(p.assets.at(-1)?.durationMs).toBe(18000);
   });
+  test("多片归纳将剪辑方法论写入结构模板，拆镜索引完成后清理任务状态", () => {
+    const synthesized = applyResult(
+      { ...blankProject(), job: { action: "synthesize", id: "12", index: 0 } },
+      { action: "synthesize", id: "12", index: 0 },
+      {
+        title: "自然纪录片共通节奏",
+        common_patterns: "航拍建立空间后切入动物特写",
+        pacing_rules: "首镜 3 秒，主体镜头 2-5 秒",
+        narrative_arc: "悬念-冲突-升华",
+        voiceover_style: "克制留白",
+        editing_notes: "开篇先给宏观奇观，再给动物生存细节",
+      },
+    );
+    expect(synthesized.job).toBeUndefined();
+    expect(synthesized.notes).toContain("自然纪录片共通节奏");
+    expect(synthesized.notes).toContain("开篇先给宏观奇观");
+    expect(synthesized.plan.analysis).toContain("航拍建立空间");
+
+    const indexed = applyResult(
+      { ...project, job: { action: "index_shots", id: "13", index: 0 } },
+      { action: "index_shots", id: "13", index: 0 },
+      { asset_id: "7", count: 3, shots: [] },
+    );
+    expect(indexed.job).toBeUndefined();
+    expect(indexed.assets.length).toBe(2);
+  });
 });

@@ -13,9 +13,41 @@ export type Draft = {
 export type Capabilities = Record<
   "astra" | "hyperframes" | "zip" | "openmotion" | "firered" | "popost",
   boolean
->;
+> & {
+  asr?: boolean;
+  tts?: boolean;
+};
+/** 预拆解后的长视频镜头语义索引项。 */
+export type AssetShot = {
+  id: string;
+  asset_id: string;
+  shot_index: number;
+  in_ms: number;
+  out_ms: number;
+  shot_type: string;
+  subject: string;
+  mood: string;
+  summary: string;
+  tags: string[];
+};
+/** 多条参考片横向归纳出的剪辑方法论。 */
+export type StylePlaybook = {
+  title: string;
+  common_patterns: string;
+  pacing_rules: string;
+  narrative_arc: string;
+  voiceover_style: string;
+  editing_notes: string;
+};
 /** 获取当前账号可用的引擎。 */
 export const capabilities = () => service.get<Capabilities>("/studio/capabilities");
+/** 查询当前用户指定视频素材已建立的镜头语义索引。 */
+export const listAssetShots = (assetIds: string[]) =>
+  assetIds.length
+    ? service.get<{ items: Record<string, AssetShot[]> }>("/studio/shots", {
+        asset_ids: assetIds.join(","),
+      })
+    : Promise.resolve({ items: {} as Record<string, AssetShot[]> });
 /** 获取个人草稿摘要。 */
 export const listDrafts = () => service.get<{ items: Omit<Draft, "data">[] }>("/studio/drafts");
 /** 恢复工作室工程和未完成任务。 */

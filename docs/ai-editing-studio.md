@@ -122,6 +122,18 @@ STUDIO_OPENAI_API_KEY=
 STUDIO_OPENAI_BASE_URL=https://api.openai.com/v1
 STUDIO_OPENAI_MODEL=gpt-6.3-astra
 STUDIO_VOICE_MODEL=gpt-4o-mini-tts
+# 可选：为长素材镜头打标、参考片语音转写（ASR）和逐镜配音（TTS）分别接入独立 OpenAI 兼容网关（如千问）
+STUDIO_VISION_API_KEY=
+STUDIO_VISION_BASE_URL=
+STUDIO_VISION_MODEL=
+STUDIO_VISION_API=
+STUDIO_ASR_API_KEY=
+STUDIO_ASR_BASE_URL=
+STUDIO_ASR_MODEL=
+STUDIO_TTS_API_KEY=
+STUDIO_TTS_BASE_URL=
+STUDIO_TTS_MODEL=
+STUDIO_TTS_VOICE=
 OPENMOTION_URL=
 OPENMOTION_TOKEN=
 ```
@@ -134,7 +146,7 @@ docker compose -f docker-compose.yml -f docker-compose.studio.yml up -d --no-bui
 
 - `STUDIO_ENGINE_TOKEN` 在后端和内部服务共用。使用 `openssl rand -hex 32` 生成随机值。引擎端口仅在 Compose 网络内使用。
 - `STUDIO_USER_IDS` 是用户数字 ID 的逗号分隔列表。留空关闭外部引擎和模型，`*` 向所有已登录用户开放。草稿与基础 FFmpeg 剪辑继续使用站内登录权限。Astra 和 AI 配音直接消耗部署者的上游额度，未接入连镜积分扣费，建议仅开放给内部账号并在上游设置限额。
-- 规划服务需支持 Responses 结构化输出。发送流式请求，可读取 SSE 的 `response.completed` 或完整 JSON 回复。原片分析需要文件上传、删除和 `video_read`，采样帧模式需要图像输入。配音需支持 `/audio/speech`。模型配置与普通画布渠道独立。未配置模型时仍可按素材顺序粗剪。提取参考节奏需要已授权的本地引擎。外部模型会收到所选素材预览、文字和参考片，按素材授权与隐私要求使用。
+- 规划服务需支持 Responses 结构化输出。发送流式请求，可读取 SSE 的 `response.completed` 或完整 JSON 回复。原片分析需要文件上传、删除和 `video_read`，采样帧模式需要图像输入。长视频素材在素材池点击「拆镜打标」后会通过 FireRed（或 FFmpeg）切分镜头并用视觉模型生成语义目录（数据库迁移 `0100_studio_asset_shots.sql`），Astra 规划时自动挂载该目录按真实切点选片；「多片归纳共通点」可同时分析 2–5 条参考片的节奏、音频停顿、可选 ASR 逐字稿与关键帧，生成可复用方法论。配音支持独立 `STUDIO_TTS_*` 端点，自动出片包含逐镜旁白时会按镜合成并微调镜头时长对齐。模型配置与普通画布渠道独立。未配置模型时仍可按素材顺序粗剪。提取参考节奏需要已授权的本地引擎。外部模型会收到所选素材预览、文字和参考片，按素材授权与隐私要求使用。
 - `OPENMOTION_URL` 使用现有服务根地址，`OPENMOTION_TOKEN` 需要目标工作区的项目写入权限。只有点击「导入 OpenMotion」才会上传动效工程。所有授权用户共用此工作区。无配置时可以下载单镜工程 ZIP。该功能不包含 OpenMotion 服务器本身，也不提供双向时间线同步。
 - 默认 `firered` 镜像内置 CPU 版 PyTorch 和 TransNetV2。切换为 `lite` 可省去这些依赖。镜像依赖、平台及协议见[引擎说明](../studio-engine/README.md)。Popost 在本地执行拆片、模板填充、复刻渲染和对比。对外提供服务前请先确认 [Popost 的附加许可](https://github.com/PopostAI/popost/blob/main/LICENSE)。
 

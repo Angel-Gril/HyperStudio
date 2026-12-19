@@ -18,6 +18,10 @@ const (
 	MaxReferenceBytes = 100 << 20
 	// MaxShots 限制单份计划的镜头数。
 	MaxShots = 80
+	// MaxIndexedShots 限制单个素材向导演展示的预拆镜头目录上限。
+	MaxIndexedShots = 64
+	// MaxTranscriptSegments 限制参考片转写分段数。
+	MaxTranscriptSegments = 500
 )
 
 var (
@@ -32,28 +36,49 @@ var (
 	accentPattern = regexp.MustCompile(`^#[a-fA-F0-9]{6}$`)
 )
 
+// AssetShot 表示素材库中已预先拆镜并打标的可用镜头片段。
+type AssetShot struct {
+	InMS     int64    `json:"in_ms"`
+	OutMS    int64    `json:"out_ms"`
+	ShotType string   `json:"shot_type,omitempty"`
+	Subject  string   `json:"subject,omitempty"`
+	Mood     string   `json:"mood,omitempty"`
+	Summary  string   `json:"summary,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+}
+
+// TranscriptSegment 是参考片音频转写出的带时间轴逐字稿分段。
+type TranscriptSegment struct {
+	StartMS int64  `json:"start_ms"`
+	EndMS   int64  `json:"end_ms"`
+	Text    string `json:"text"`
+}
+
 // Asset 由服务端完成归属校验后构造，素材目录不会把图片本体重复序列化到请求文本。
 type Asset struct {
-	ID         uint64    `json:"id"`
-	Name       string    `json:"name"`
-	Kind       string    `json:"kind"`
-	DurationMS int64     `json:"duration_ms"`
-	FrameJPEG  []byte    `json:"-"`
-	Frames     []Preview `json:"-"`
+	ID         uint64      `json:"id"`
+	Name       string      `json:"name"`
+	Kind       string      `json:"kind"`
+	DurationMS int64       `json:"duration_ms"`
+	Shots      []AssetShot `json:"shots,omitempty"`
+	FrameJPEG  []byte      `json:"-"`
+	Frames     []Preview   `json:"-"`
 }
 
 // Input 是规划任务的完整输入。原片只在用户选择参考视频模式且授权发送时由调用方提供。
 type Input struct {
-	Topic           string    `json:"topic"`
-	Mode            string    `json:"mode"`
-	Ratio           string    `json:"ratio"`
-	DurationMS      int64     `json:"duration_ms"`
-	Assets          []Asset   `json:"assets"`
-	Reference       []byte    `json:"-"`
-	ReferenceFrames []Preview `json:"-"`
-	CutsMS          []int64   `json:"cuts_ms,omitempty"`
-	Notes           string    `json:"notes,omitempty"`
-	AutoCut         bool      `json:"auto_cut,omitempty"`
+	Topic           string              `json:"topic"`
+	Mode            string              `json:"mode"`
+	Ratio           string              `json:"ratio"`
+	DurationMS      int64               `json:"duration_ms"`
+	Assets          []Asset             `json:"assets"`
+	Reference       []byte              `json:"-"`
+	ReferenceFrames []Preview           `json:"-"`
+	CutsMS          []int64             `json:"cuts_ms,omitempty"`
+	PausesMS        []int64             `json:"pauses_ms,omitempty"`
+	Transcript      []TranscriptSegment `json:"transcript,omitempty"`
+	Notes           string              `json:"notes,omitempty"`
+	AutoCut         bool                `json:"auto_cut,omitempty"`
 }
 
 // Plan 分别保留素材分析、脚本、发布文案和可独立重做的镜头。
@@ -97,6 +122,10 @@ func (i Input) Validate() error {
 		return ErrInvalidInput
 	case len(i.CutsMS) > 1000 || !slices.IsSorted(i.CutsMS) || len(i.CutsMS) > 0 && i.CutsMS[0] < 0:
 		return ErrInvalidInput
+	case len(i.PausesMS) > 1000 || !slices.IsSorted(i.PausesMS) || len(i.PausesMS) > 0 && i.PausesMS[0] < 0:
+		return ErrInvalidInput
+	case len(i.Transcript) > MaxTranscriptSegments:
+		return ErrInvalidInput
 	case len(i.Assets) > MaxAssets:
 		return ErrInvalidInput
 	}
@@ -120,6 +149,14 @@ func (a Asset) valid() bool {
 	}
 	if a.Kind != drama.MediaImage && (a.Kind != drama.MediaVideo || a.DurationMS < drama.MinClipMS) {
 		return false
+	}
+	if len(a.Shots) > MaxIndexedShots {
+		return false
+	}
+	for _, sh := range a.Shots {
+		if a.Kind != drama.MediaVideo || sh.InMS < 0 || sh.OutMS <= sh.InMS || sh.OutMS > a.DurationMS {
+			return false
+		}
 	}
 	return true
 }

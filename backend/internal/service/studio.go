@@ -41,6 +41,7 @@ type Studio struct {
 	frames     *videoframe.Extractor
 	http       *http.Client
 	production *production
+	shots      studioShotRepo
 	sources    SourceConfig
 	workshops  *Workshops
 }
@@ -83,6 +84,14 @@ func (s *Studio) Capabilities(ctx context.Context, uid uint64) model.StudioCapab
 		}
 	}
 	c.Astra = s.director != nil
+	if asr, ok := s.director.(studioTranscriber); ok {
+		c.ASR = asr.ASREnabled()
+	}
+	if tts, ok := s.director.(studioTTSChecker); ok {
+		c.TTS = tts.TTSEnabled()
+	} else if _, ok := s.director.(studioVoice); ok {
+		c.TTS = true
+	}
 	return c
 }
 
@@ -92,38 +101,71 @@ func (s *Studio) Check(uid uint64, r model.StudioRequest) (string, error) {
 		return "", errcode.ErrForbidden
 	}
 	// 1. 路径由动作表固定，杜绝代理任意地址。
-	path := ""
 	switch r.Action {
 	case "speech":
-		if !slices.Contains([]string{"alloy", "echo", "nova"}, r.Voice) || strings.TrimSpace(r.Topic) == "" || len([]rune(r.Topic)) > 2000 {
-			return "", errcode.ErrInvalidParams
-		}
-		if _, ok := s.director.(studioVoice); !ok {
-			return "", errcode.ErrStudioUnavailable.WithMsg("未配置语音服务")
-		}
-		return "speech", nil
+		return s.checkSpeech(r)
 	case "produce":
 		return s.checkProduction(r)
 	case "plan":
 		return s.checkPlan(r)
-	case "popost", "firered":
-		if r.ReferenceID == 0 {
-			return "", errcode.ErrInvalidParams
-		}
-		path = r.Action + "/analyze"
-	case "hyperframes", "archive", "openmotion":
-		if !slices.Contains([]string{"9:16", "16:9", "1:1"}, r.Ratio) || r.DurationMS < 500 || r.DurationMS > 60000 || strings.TrimSpace(r.Title) == "" || !slices.Contains([]string{"title", "quote", "stats"}, r.Style) {
-			return "", errcode.ErrInvalidParams
-		}
-		path = map[string]string{"hyperframes": "hyperframes/render", "archive": "openmotion/archive", "openmotion": "openmotion/import"}[r.Action]
-	default:
-		return "", errcode.ErrInvalidParams
+	case "index_shots":
+		return checkIndexShots(r)
+	case "synthesize":
+		return s.checkSynthesize(r)
+	}
+	path, err := checkEngineAction(r)
+	if err != nil {
+		return "", err
 	}
 	// 2. 未配置的外部能力直接返回可诊断的错误。
 	if s.cfg.URL == "" || s.cfg.Token == "" {
 		return "", errcode.ErrStudioUnavailable.WithMsg("未配置剪辑引擎")
 	}
 	return path, nil
+}
+
+func (s *Studio) checkSpeech(r model.StudioRequest) (string, error) {
+	if !slices.Contains([]string{"alloy", "echo", "nova"}, r.Voice) || strings.TrimSpace(r.Topic) == "" || len([]rune(r.Topic)) > 2000 {
+		return "", errcode.ErrInvalidParams
+	}
+	if _, ok := s.director.(studioVoice); !ok {
+		return "", errcode.ErrStudioUnavailable.WithMsg("未配置语音服务")
+	}
+	return "speech", nil
+}
+
+func checkIndexShots(r model.StudioRequest) (string, error) {
+	if r.ReferenceID == 0 && len(r.AssetIDs) == 0 {
+		return "", errcode.ErrInvalidParams
+	}
+	return "index_shots", nil
+}
+
+func (s *Studio) checkSynthesize(r model.StudioRequest) (string, error) {
+	if len(r.AssetIDs) < 2 || len(r.AssetIDs) > 5 {
+		return "", errcode.ErrInvalidParams.WithMsg("请选择 2 至 5 条 MP4 参考视频进行共通点归纳")
+	}
+	if _, ok := s.director.(studioStyleSynthesizer); !ok {
+		return "", errcode.ErrStudioUnavailable.WithMsg("未配置 Astra")
+	}
+	return "synthesize", nil
+}
+
+func checkEngineAction(r model.StudioRequest) (string, error) {
+	switch r.Action {
+	case "popost", "firered":
+		if r.ReferenceID == 0 {
+			return "", errcode.ErrInvalidParams
+		}
+		return r.Action + "/analyze", nil
+	case "hyperframes", "archive", "openmotion":
+		if !slices.Contains([]string{"9:16", "16:9", "1:1"}, r.Ratio) || r.DurationMS < 500 || r.DurationMS > 60000 || strings.TrimSpace(r.Title) == "" || !slices.Contains([]string{"title", "quote", "stats"}, r.Style) {
+			return "", errcode.ErrInvalidParams
+		}
+		return map[string]string{"hyperframes": "hyperframes/render", "archive": "openmotion/archive", "openmotion": "openmotion/import"}[r.Action], nil
+	default:
+		return "", errcode.ErrInvalidParams
+	}
 }
 
 // checkPlan 使用占位标志校验参考模式，原片只在 worker 中加载。
@@ -168,6 +210,12 @@ func (s *Studio) Execute(ctx context.Context, uid uint64, r model.StudioRequest)
 	}
 	if r.Action == "plan" {
 		return s.plan(ctx, uid, r)
+	}
+	if r.Action == "index_shots" {
+		return s.indexShots(ctx, uid, r)
+	}
+	if r.Action == "synthesize" {
+		return s.synthesizeStyle(ctx, uid, r)
 	}
 	var data []byte
 	if r.Action == "popost" || r.Action == "firered" {
@@ -269,6 +317,8 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 		}
 		in.Assets = append(in.Assets, item)
 	}
+	// 自动挂载素材池里已建立的镜头语义目录，让导演按真实切点挑镜。
+	s.attachIndexedShots(ctx, uid, in.Assets)
 	if r.ReferenceID != 0 {
 		a, b, err := s.read(ctx, uid, r.ReferenceID, true)
 		if err != nil {
@@ -276,6 +326,7 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 		}
 		in.Reference = b
 		in.ReferenceFrames, in.CutsMS = s.inspect(ctx, b, true, studioplan.ReferencePreviewTimes(a.DurationMs))
+		in.PausesMS, in.Transcript = s.enrichReferenceAudio(ctx, b)
 	}
 	plan, err := s.director.Plan(ctx, in)
 	switch {

@@ -34,12 +34,13 @@ type production struct {
 }
 
 type productionOutput struct {
-	Plan    studioplan.Plan   `json:"plan"`
-	Assets  []model.AssetView `json:"assets"`
-	VoiceID uint64            `json:"voice_id"`
-	Canvas  string            `json:"canvas"`
-	Asset   *model.AssetView  `json:"asset,omitempty"`
-	Warning string            `json:"warning,omitempty"`
+	Plan       studioplan.Plan   `json:"plan"`
+	Assets     []model.AssetView `json:"assets"`
+	VoiceID    uint64            `json:"voice_id"`
+	ShotVoices map[int]uint64    `json:"shot_voices,omitempty"`
+	Canvas     string            `json:"canvas"`
+	Asset      *model.AssetView  `json:"asset,omitempty"`
+	Warning    string            `json:"warning,omitempty"`
 }
 
 // WithProduction 连接已有的用户素材库、画布与合成服务。
@@ -142,17 +143,16 @@ func (s *Studio) prepare(ctx context.Context, uid uint64, r model.StudioRequest,
 	return s.narrate(ctx, uid, r, out, media)
 }
 
-// narrate 只在明确指定音色时调用语音模型，旁白过长时保留素材供人工调整。
+// narrate 只在明确指定音色时调用语音模型。
+// 当镜头包含逐镜旁白时按镜合成并自动微调对应镜头区间以贴合实际语速；否则回退为整稿单轨配音。
 func (s *Studio) narrate(ctx context.Context, uid uint64, r model.StudioRequest, out *productionOutput, media map[uint64]model.AssetView) error {
-	var lines []string
-	for _, shot := range out.Plan.Shots {
-		if strings.TrimSpace(shot.Voiceover) != "" {
-			lines = append(lines, shot.Voiceover)
-		}
+	hasPerShot, totalRunes := countShotVoiceover(out.Plan.Shots)
+	if hasPerShot && totalRunes <= 2000 {
+		return s.narratePerShot(ctx, uid, r.Voice, out, media)
 	}
-	text := strings.Join(lines, "。")
+	text := strings.TrimSpace(out.Plan.Script)
 	if text == "" {
-		text = out.Plan.Script
+		return nil
 	}
 	a, err := s.material(ctx, uid, model.StudioRequest{Action: "speech", Topic: text, Voice: r.Voice})
 	if err != nil {
@@ -165,6 +165,53 @@ func (s *Studio) narrate(ctx context.Context, uid uint64, r model.StudioRequest,
 		return errcode.ErrInvalidParams.WithMsg("配音长于画面，请调整后导出。")
 	}
 	return nil
+}
+
+func countShotVoiceover(shots []studioplan.Shot) (bool, int) {
+	has := false
+	total := 0
+	for _, sh := range shots {
+		if line := strings.TrimSpace(sh.Voiceover); line != "" {
+			has = true
+			total += len([]rune(line))
+		}
+	}
+	return has, total
+}
+
+func (s *Studio) narratePerShot(ctx context.Context, uid uint64, voice string, out *productionOutput, media map[uint64]model.AssetView) error {
+	out.ShotVoices = make(map[int]uint64)
+	for i, shot := range out.Plan.Shots {
+		line := strings.TrimSpace(shot.Voiceover)
+		if line == "" {
+			continue
+		}
+		a, err := s.material(ctx, uid, model.StudioRequest{Action: "speech", Topic: line, Voice: voice})
+		if err != nil {
+			return errcode.ErrStudioUnavailable.WithMsg("请检查配音服务或缩短旁白。")
+		}
+		media[a.ID] = a
+		out.Assets = append(out.Assets, a)
+		out.ShotVoices[i] = a.ID
+		if out.VoiceID == 0 {
+			out.VoiceID = a.ID
+		}
+		alignShotToVoice(&out.Plan.Shots[i], media[shot.AssetID], a.DurationMs)
+	}
+	return nil
+}
+
+func alignShotToVoice(shot *studioplan.Shot, vis model.AssetView, voiceMS int64) {
+	if vis.ID == 0 || voiceMS <= shot.OutMS-shot.InMS {
+		return
+	}
+	limit := vis.DurationMs
+	if vis.Kind == "image" {
+		limit = 30000
+	}
+	if target := min(shot.InMS+voiceMS+150, limit); target > shot.OutMS {
+		shot.OutMS = target
+	}
 }
 
 // material 复用单步引擎和入库校验。
@@ -182,7 +229,7 @@ func (s *Studio) material(ctx context.Context, uid uint64, r model.StudioRequest
 
 // finish 在编码前保存画布，保留对中间工程的独立访问。
 func (s *Studio) finish(ctx context.Context, uid uint64, job int64, r model.StudioRequest, out *productionOutput, media map[uint64]model.AssetView) error {
-	graph, tracks, err := studioedit.Build(out.Plan, r.Ratio, media, out.VoiceID, r.MusicID, r.Mute || r.Voice != "")
+	graph, tracks, err := studioedit.BuildWithVoices(out.Plan, r.Ratio, media, out.VoiceID, out.ShotVoices, r.MusicID, r.Mute || r.Voice != "")
 	if err != nil {
 		return errcode.ErrInvalidParams
 	}

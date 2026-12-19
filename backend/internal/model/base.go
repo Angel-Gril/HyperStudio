@@ -23,6 +23,7 @@ func All() []any {
 		&CanvasCollaborationCheckpoint{}, &CanvasMediaDraft{}, &CanvasComposeJob{}, &CanvasAutomationKey{},
 		&CanvasArchiveJob{},
 		&StudioDraft{},
+		&StudioAssetShot{},
 		&LibraryEntry{}, &WorkOrder{},
 		&StudioRenderResult{},
 		&CanvasAgentSuggestion{},
