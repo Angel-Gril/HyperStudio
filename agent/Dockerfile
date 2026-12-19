@@ -3,7 +3,8 @@
 # 构建上下文是 agent/ 目录，可以脱离整个仓库单独构建：docker build -t video-canvas-agent agent
 
 # 依赖层放在源码之前，源码改动不会让依赖层失效；版本由 package-lock.json 精确锁定
-FROM node:22-alpine AS build
+# 生产依赖与编译产物均为纯 JS，在 BUILDPLATFORM 上原生执行避免 QEMU arm64 下 npm ci 死锁
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /rt
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,7 +13,7 @@ COPY src ./src
 RUN npm run build && test -f dist/serve.js
 
 # 运行时只要生产依赖：--omit=dev 不装 typescript 和类型包
-FROM node:22-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
 WORKDIR /rt
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
