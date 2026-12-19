@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -57,12 +57,12 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - name: golangci-lint（仅检查相对 master 的增量）
+      - name: golangci-lint（仅检查相对 main 的增量）
         uses: golangci/golangci-lint-action@v8
         with:
           version: v2.14.0 # 与 backend/Makefile 的 LINT_VERSION 保持一致
           working-directory: backend
-          args: --new-from-merge-base=origin/master ./...
+          args: --new-from-merge-base=origin/main ./...
 
       # 迁移只向前：已发布（最近一个 v* tag 里已有）的迁移文件不能修改、删除或改名，要修正就新增文件。
       # 启动时的 checksum 校验会拒绝被改过的迁移，这一步让问题在合并前暴露

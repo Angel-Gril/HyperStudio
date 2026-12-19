@@ -208,35 +208,53 @@ func (s *Studio) saveShotIndex(ctx context.Context, uid, assetID uint64, metas [
 
 // detectShotSegments 优先使用 FireRed TransNetV2 拆镜，不可用时自动退回本地 FFmpeg 场景检测或均匀分段。
 func (s *Studio) detectShotSegments(ctx context.Context, videoBytes []byte, tmpPath string, durationMS int64) [][2]int64 {
-	var points []int64
-	if s.cfg.URL != "" && s.cfg.Token != "" {
-		if raw, err := s.call(ctx, "firered/analyze", videoBytes, 0); err == nil {
-			var parsed struct {
-				Shots []struct {
-					StartMS int64 `json:"start_ms"`
-					EndMS   int64 `json:"end_ms"`
-				} `json:"shots"`
-			}
-			if json.Unmarshal(raw, &parsed) == nil && len(parsed.Shots) > 0 {
-				for _, sh := range parsed.Shots {
-					if sh.EndMS > 0 && sh.EndMS < durationMS {
-						points = append(points, sh.EndMS)
-					}
-				}
-			}
-		}
-	}
-	if len(points) == 0 && s.frames != nil {
-		if cuts, err := s.frames.Cuts(ctx, tmpPath, 0); err == nil {
-			for _, sec := range cuts {
-				ms := int64(sec*1000 + 0.5)
-				if ms > 0 && ms < durationMS {
-					points = append(points, ms)
-				}
-			}
-		}
+	points := s.fireRedCuts(ctx, videoBytes, durationMS)
+	if len(points) == 0 {
+		points = s.ffmpegCuts(ctx, tmpPath, durationMS)
 	}
 	return BuildShotSegments(durationMS, points, minIndexedShotMS, maxIndexedShotsPerVideo)
+}
+
+func (s *Studio) fireRedCuts(ctx context.Context, videoBytes []byte, durationMS int64) []int64 {
+	if s.cfg.URL == "" || s.cfg.Token == "" {
+		return nil
+	}
+	raw, err := s.call(ctx, "firered/analyze", videoBytes, 0)
+	if err != nil {
+		return nil
+	}
+	var parsed struct {
+		Shots []struct {
+			EndMS int64 `json:"end_ms"`
+		} `json:"shots"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil {
+		return nil
+	}
+	points := make([]int64, 0, len(parsed.Shots))
+	for _, sh := range parsed.Shots {
+		if sh.EndMS > 0 && sh.EndMS < durationMS {
+			points = append(points, sh.EndMS)
+		}
+	}
+	return points
+}
+
+func (s *Studio) ffmpegCuts(ctx context.Context, tmpPath string, durationMS int64) []int64 {
+	if s.frames == nil {
+		return nil
+	}
+	cuts, err := s.frames.Cuts(ctx, tmpPath, 0)
+	if err != nil {
+		return nil
+	}
+	points := make([]int64, 0, len(cuts))
+	for _, sec := range cuts {
+		if ms := int64(sec*1000 + 0.5); ms > 0 && ms < durationMS {
+			points = append(points, ms)
+		}
+	}
+	return points
 }
 
 // BuildShotSegments 将切点毫秒序列规整为不重叠的 [in_ms, out_ms] 区间，合并过短碎片并控制总镜头上限。
@@ -244,12 +262,19 @@ func BuildShotSegments(durationMS int64, cutsMS []int64, minShotMS int64, maxSho
 	if durationMS < drama.MinClipMS {
 		return nil
 	}
-	if minShotMS < drama.MinClipMS {
-		minShotMS = drama.MinClipMS
-	}
+	minShotMS = max(minShotMS, drama.MinClipMS)
 	if maxShots <= 0 {
 		maxShots = maxIndexedShotsPerVideo
 	}
+	merged := mergeShotCuts(durationMS, cutsMS, minShotMS)
+	// 如果整段视频没有检测到明显硬切（如长航拍镜头），按约 8 秒均匀拆段方便模型选取局部区间。
+	if len(merged) == 1 && durationMS >= fallbackSegmentMS*2 {
+		merged = uniformShotSegments(durationMS, maxShots)
+	}
+	return capShotSegments(merged, maxShots)
+}
+
+func mergeShotCuts(durationMS int64, cutsMS []int64, minShotMS int64) [][2]int64 {
 	sorted := make([]int64, 0, len(cutsMS))
 	for _, c := range cutsMS {
 		if c > 0 && c < durationMS {
@@ -257,42 +282,39 @@ func BuildShotSegments(durationMS int64, cutsMS []int64, minShotMS int64, maxSho
 		}
 	}
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-
 	var merged [][2]int64
 	start := int64(0)
 	for _, cut := range sorted {
-		if cut-start < minShotMS {
-			continue
-		}
-		if durationMS-cut < drama.MinClipMS {
+		if cut-start < minShotMS || durationMS-cut < drama.MinClipMS {
 			continue
 		}
 		merged = append(merged, [2]int64{start, cut})
 		start = cut
 	}
-	merged = append(merged, [2]int64{start, durationMS})
+	return append(merged, [2]int64{start, durationMS})
+}
 
-	// 如果整段视频没有检测到明显硬切（如长航拍镜头），按约 8 秒均匀拆段方便模型选取局部区间。
-	if len(merged) == 1 && durationMS >= fallbackSegmentMS*2 {
-		count := min(int(durationMS/fallbackSegmentMS), maxShots)
-		merged = make([][2]int64, 0, count)
-		for i := range count {
-			s := durationMS * int64(i) / int64(count)
-			e := durationMS * int64(i+1) / int64(count)
-			if e-s >= drama.MinClipMS {
-				merged = append(merged, [2]int64{s, e})
-			}
+func uniformShotSegments(durationMS int64, maxShots int) [][2]int64 {
+	count := min(int(durationMS/fallbackSegmentMS), maxShots)
+	out := make([][2]int64, 0, count)
+	for i := range count {
+		s := durationMS * int64(i) / int64(count)
+		e := durationMS * int64(i+1) / int64(count)
+		if e-s >= drama.MinClipMS {
+			out = append(out, [2]int64{s, e})
 		}
 	}
+	return out
+}
 
-	if len(merged) <= maxShots {
-		return merged
+func capShotSegments(segments [][2]int64, maxShots int) [][2]int64 {
+	if len(segments) <= maxShots {
+		return segments
 	}
-	// 超出上限时在整条时间线上均匀保留代表性镜头，确保首尾和全片覆盖。
 	out := make([][2]int64, 0, maxShots)
 	for i := range maxShots {
-		idx := i * (len(merged) - 1) / (maxShots - 1)
-		out = append(out, merged[idx])
+		idx := i * (len(segments) - 1) / (maxShots - 1)
+		out = append(out, segments[idx])
 	}
 	return out
 }
@@ -302,12 +324,7 @@ func (s *Studio) attachIndexedShots(ctx context.Context, uid uint64, assets []st
 	if s.shots == nil || len(assets) == 0 {
 		return
 	}
-	ids := make([]uint64, 0, len(assets))
-	for _, a := range assets {
-		if a.Kind == drama.MediaVideo {
-			ids = append(ids, a.ID)
-		}
-	}
+	ids := videoAssetIDs(assets)
 	if len(ids) == 0 {
 		return
 	}
@@ -315,34 +332,48 @@ func (s *Studio) attachIndexedShots(ctx context.Context, uid uint64, assets []st
 	if err != nil || len(rows) == 0 {
 		return
 	}
-	byAsset := make(map[uint64][]studioplan.AssetShot, len(ids))
+	byAsset := groupIndexedShots(rows)
+	for i := range assets {
+		assets[i].Shots = filterValidAssetShots(byAsset[assets[i].ID], assets[i].DurationMS)
+	}
+}
+
+func videoAssetIDs(assets []studioplan.Asset) []uint64 {
+	ids := make([]uint64, 0, len(assets))
+	for _, a := range assets {
+		if a.Kind == drama.MediaVideo {
+			ids = append(ids, a.ID)
+		}
+	}
+	return ids
+}
+
+func groupIndexedShots(rows []model.StudioAssetShot) map[uint64][]studioplan.AssetShot {
+	byAsset := make(map[uint64][]studioplan.AssetShot)
 	for _, row := range rows {
 		if len(byAsset[row.AssetID]) >= studioplan.MaxIndexedShots {
 			continue
 		}
 		v := row.ToView()
 		byAsset[row.AssetID] = append(byAsset[row.AssetID], studioplan.AssetShot{
-			InMS:     v.InMS,
-			OutMS:    v.OutMS,
-			ShotType: v.ShotType,
-			Subject:  v.Subject,
-			Mood:     v.Mood,
-			Summary:  v.Summary,
-			Tags:     v.Tags,
+			InMS: v.InMS, OutMS: v.OutMS, ShotType: v.ShotType,
+			Subject: v.Subject, Mood: v.Mood, Summary: v.Summary, Tags: v.Tags,
 		})
 	}
-	for i := range assets {
-		if shots := byAsset[assets[i].ID]; len(shots) > 0 {
-			// 只保留仍在当前素材时长内的合法镜头区间。
-			valid := make([]studioplan.AssetShot, 0, len(shots))
-			for _, sh := range shots {
-				if sh.InMS >= 0 && sh.OutMS > sh.InMS && sh.OutMS <= assets[i].DurationMS {
-					valid = append(valid, sh)
-				}
-			}
-			assets[i].Shots = valid
+	return byAsset
+}
+
+func filterValidAssetShots(shots []studioplan.AssetShot, durationMS int64) []studioplan.AssetShot {
+	if len(shots) == 0 {
+		return nil
+	}
+	valid := make([]studioplan.AssetShot, 0, len(shots))
+	for _, sh := range shots {
+		if sh.InMS >= 0 && sh.OutMS > sh.InMS && sh.OutMS <= durationMS {
+			valid = append(valid, sh)
 		}
 	}
+	return valid
 }
 
 // enrichReferenceAudio 从参考片本地提取音频停顿点，并在配置了 ASR 时转写带时间轴的逐字稿。
@@ -374,7 +405,7 @@ func (s *Studio) enrichReferenceAudio(ctx context.Context, videoBytes []byte) (p
 	if err = s.frames.ExtractAudio(ctx, tmpPath, audioPath); err != nil {
 		return pausesMS, nil
 	}
-	audioBytes, err := os.ReadFile(audioPath)
+	audioBytes, err := os.ReadFile(audioPath) //nolint:gosec // audioPath 由 os.CreateTemp 在服务端临时目录生成，不含用户输入
 	if err != nil || len(audioBytes) == 0 {
 		return pausesMS, nil
 	}
