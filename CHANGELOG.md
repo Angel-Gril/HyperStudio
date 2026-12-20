@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+### 沙盒化自定义代码视频渲染与真实素材嵌入
+
+- 新增 **`studio-engine` 自定义代码视频渲染端点**（`POST /v1/hyperframes/render-code`）：支持 AI 编写 HTML/CSS/SVG + GSAP 代码渲染 1–60 秒 1080p MP4（16:9 / 9:16 / 1:1，24/30fps），支持通过 `multipart/form-data` 挂载最多 12 份已授权本地图片或轻量化视频素材槽位；内置严格断网 CSP 沙盒（`connect-src 'none'`）与 `window.__timelines.studio` 时间线兜底。
+- 新增 **后端 `code_motion` 动作与低内存素材预处理**：支持从视频素材秒抽 1080p 静图（`as_frame=true`）或用 FFmpeg 预裁不超过 15 秒的轻量 1080p H.264 片段再嵌入沙盒；`studio_produce` 自动出片兼容携带定制代码的 `motion` 镜头，与现有模板与真实现拍混剪流程 100% 兼容。
+- 新增 **Web 端小镜 Agent `studio_render_code` 工具**（系统提示词升级至版本 43）：小镜可先按语义检索全库已拆镜素材，再现场编写定制地图/数据/分屏/标题或整段代码动画，引用真实素材渲染出 1080p MP4 资产并回挂画布或并入成片。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.13.0/docs/prebuilt.md)操作。使用 v0.12.0 发布版的站点请先备份 PostgreSQL、Agent SQLite 与 `.env`，保留原项目名和配置，下载并校验新版 `docker-compose.release.yml` 后执行以下命令：
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.12.0] - 2026-12-20
 
 ### 画布 Agent 接管剪辑全链路、MiMo WAV 语音与 Responses API 兼容
