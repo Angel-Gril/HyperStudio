@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -74,6 +75,9 @@ func (b *AgentBridge) runSetup(ctx context.Context, run *model.AgentRun, modelKe
 		}
 	}
 	tools := AgentToolDecls(mode, caps.Vision, caps.Video)
+	if b.d.Studio == nil || !b.d.Studio.Allowed(run.UserID) {
+		tools = slices.DeleteFunc(tools, func(d ToolDecl) bool { return strings.HasPrefix(d.Name, "studio_") })
+	}
 	if len(disabled) > 0 {
 		tools = slices.DeleteFunc(tools, func(d ToolDecl) bool { return slices.Contains(disabled, d.Name) })
 	}

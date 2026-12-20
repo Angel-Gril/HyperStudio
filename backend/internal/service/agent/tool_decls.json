@@ -1441,5 +1441,216 @@
       }
     }
   }
+},
+{
+  "name": "studio_list_playbooks",
+  "description": "读取当前账号在 AI 剪辑工作室中沉淀的全部全局剪辑方法论（Playbook），返回每份方法论的 id、标题、正文规则、推荐画幅和时长。接到仿剪辑、讲故事或自动剪片任务时应先调用本工具查看可复用的方法论。",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+},
+{
+  "name": "studio_search_shots",
+  "description": "在当前账号全库已拆镜打标的视频镜头中按语义关键词检索最匹配的真实切点片段，或按 asset_ids 列出指定视频素材的全部已拆镜头。返回每个镜头的 asset_id、shot_index、in_ms、out_ms、景别、主体、情绪、一句话描述与标签。",
+  "parameters": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "q": {
+        "type": "string",
+        "description": "语义检索关键词（如「雪山」「海岛」「航拍 迁徙」）；留空且提供 asset_ids 时列出这些素材的全部已拆镜头"
+      },
+      "asset_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "可选，限定检索或查看的视频素材编号列表（纯数字字符串）"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60,
+        "description": "最多返回条数，默认 20"
+      }
+    }
+  }
+},
+{
+  "name": "studio_index_shots",
+  "description": "对当前账号的一条 MP4 视频素材提交 AI 剪辑工作室「拆镜打标」后台任务（自动检测真实切点并调用视觉模型写入镜头语义索引）。4K 长视频通常需 1 至 3 分钟，提交后返回 job_id，用 studio_job_status 查询完成状态。",
+  "parameters": {
+    "type": "object",
+    "required": [
+      "asset_id"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "asset_id": {
+        "type": "string",
+        "description": "待拆镜的视频素材编号（纯数字字符串）"
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25,
+        "description": "可选，提交后最多同步等待多少秒，默认 0"
+      }
+    }
+  }
+},
+{
+  "name": "studio_synthesize_playbook",
+  "description": "横向对比 2 至 5 条 MP4 参考视频的节奏、切点与叙事结构，提交「多片方法论归纳」后台任务。完成后可自动沉淀为全局剪辑方法论（Playbook），供后续自动剪辑一键挂载。",
+  "parameters": {
+    "type": "object",
+    "required": [
+      "asset_ids"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "asset_ids": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 5,
+        "items": {
+          "type": "string"
+        },
+        "description": "2 至 5 条 MP4 参考视频素材编号"
+      },
+      "topic": {
+        "type": "string",
+        "description": "可选，补充说明这组参考片的主题或你想重点归纳的剪辑维度"
+      },
+      "save_as_playbook_title": {
+        "type": "string",
+        "description": "可选，若任务在本次等待窗口内完成则自动以此标题保存为全局方法论"
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25,
+        "description": "可选，提交后最多同步等待多少秒，默认 0"
+      }
+    }
+  }
+},
+{
+  "name": "studio_produce",
+  "description": "调用 AI 剪辑工作室自动完成「选镜规划 → 逐镜配音对齐 → 多轨画布创建 → 成片 MP4 渲染」。支持传入 playbook_id 自动挂载全局方法论，并默认在未指定 asset_ids 时开启 use_library 自动从全库已拆镜镜头召回匹配素材。返回 job_id，用 studio_job_status 查询进度、成片素材编号与画布链接。",
+  "parameters": {
+    "type": "object",
+    "required": [
+      "topic"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "description": "成片与新建画布的名称，不超过 120 字"
+      },
+      "topic": {
+        "type": "string",
+        "description": "必填，本片要讲述的故事主题、内容脉络或文案脚本"
+      },
+      "playbook_id": {
+        "type": "string",
+        "description": "可选，来自 studio_list_playbooks 的方法论编号；传入后自动挂载其剪辑规则"
+      },
+      "notes": {
+        "type": "string",
+        "description": "可选，补充剪辑节奏、风格或选片要求（与 playbook_id 共存时会追加在方法论之后）"
+      },
+      "asset_ids": {
+        "type": "array",
+        "maxItems": 24,
+        "items": {
+          "type": "string"
+        },
+        "description": "可选，指定本次参与剪辑的素材编号；留空且 use_library=true 时自动从全库已拆镜镜头检索"
+      },
+      "use_library": {
+        "type": "boolean",
+        "description": "是否自动从全库已拆镜镜头检索并召回匹配素材；未传 asset_ids 时默认为 true"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "topic",
+          "novel",
+          "reference"
+        ],
+        "description": "创作模式，默认 topic"
+      },
+      "reference_id": {
+        "type": "string",
+        "description": "mode=reference 时指定的参考 MP4 素材编号"
+      },
+      "ratio": {
+        "type": "string",
+        "enum": [
+          "16:9",
+          "9:16",
+          "1:1"
+        ],
+        "description": "成片画幅，默认 16:9"
+      },
+      "duration_seconds": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 180,
+        "description": "目标成片时长（秒），范围 10 至 180，默认 45"
+      },
+      "voice": {
+        "type": "string",
+        "enum": [
+          "",
+          "alloy",
+          "echo",
+          "nova"
+        ],
+        "description": "AI 配音音色（配置独立 TTS 如 MiMo 时自动映射为站内默认音色）；传空串则不配音，默认 alloy"
+      },
+      "mute": {
+        "type": "boolean",
+        "description": "是否静音素材原声，默认 false"
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25,
+        "description": "可选，提交后最多同步等待多少秒，默认 0"
+      }
+    }
+  }
+},
+{
+  "name": "studio_job_status",
+  "description": "查询 AI 剪辑工作室后台任务（拆镜、归纳方法论、自动剪辑出片）的最新状态与产物。可设 wait_seconds 最多等待 25 秒直到任务完成；若对已完成的归纳任务传入 save_as_playbook_title，会自动保存为全局方法论。",
+  "parameters": {
+    "type": "object",
+    "required": [
+      "job_id"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "description": "由 studio_index_shots / studio_synthesize_playbook / studio_produce 返回的任务编号"
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25,
+        "description": "最多同步等待多少秒，默认 10"
+      },
+      "save_as_playbook_title": {
+        "type": "string",
+        "description": "可选，当该任务为已完成的 synthesize 方法论归纳时，自动以此标题保存为全局方法论"
+      }
+    }
+  }
 }
 ]

@@ -45,6 +45,7 @@ type Config struct {
 	TTSBaseURL    string
 	TTSModel      string
 	TTSVoice      string
+	TTSFormat     string // mp3（默认）或 wav（MiMo TTS 等模型自动默认 wav）
 }
 
 // Client 通过 Responses API 规划视频，使用独立文件上传授权和视频读取工具。
@@ -80,6 +81,7 @@ func New(cfg Config) *Client {
 	cfg.TTSBaseURL = strings.TrimRight(strings.TrimSpace(cfg.TTSBaseURL), "/")
 	cfg.TTSModel = strings.TrimSpace(cfg.TTSModel)
 	cfg.TTSVoice = strings.TrimSpace(cfg.TTSVoice)
+	cfg.TTSFormat = strings.ToLower(strings.TrimSpace(cfg.TTSFormat))
 	client := outbound.Client("studio.plan", nil)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{http: client, config: cfg}

@@ -81,3 +81,32 @@ func TestSpeechInvalidResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestSpeechMiMoWAV(t *testing.T) {
+	wavBytes := "RIFF\x24\x00\x00\x00WAVEfmt "
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if json.NewDecoder(r.Body).Decode(&payload) != nil {
+			t.Error("无法解析请求体")
+		}
+		if payload["model"] != "mimo-v2.5-tts" || payload["voice"] != "mimo_default" || payload["response_format"] != "wav" {
+			t.Errorf("MiMo TTS 参数不符: %+v", payload)
+		}
+		w.Header().Set("Content-Type", "audio/wav")
+		_, _ = io.WriteString(w, wavBytes)
+	}))
+	defer srv.Close()
+
+	client := studioplan.New(studioplan.Config{
+		TTSAPIKey:  "test-key",
+		TTSBaseURL: srv.URL + "/v1",
+		TTSModel:   "mimo-v2.5-tts",
+		TTSVoice:   "mimo_default",
+	})
+	for _, v := range []string{"alloy", "mimo_default"} {
+		got, err := client.Speech(t.Context(), "欢迎来到地球脉动", v)
+		if err != nil || string(got) != wavBytes {
+			t.Fatalf("voice=%s 合成失败: err=%v len=%d", v, err, len(got))
+		}
+	}
+}

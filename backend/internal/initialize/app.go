@@ -390,6 +390,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 			TTSBaseURL:    os.Getenv("STUDIO_TTS_BASE_URL"),
 			TTSModel:      os.Getenv("STUDIO_TTS_MODEL"),
 			TTSVoice:      os.Getenv("STUDIO_TTS_VOICE"),
+			TTSFormat:     os.Getenv("STUDIO_TTS_FORMAT"),
 		})
 	}
 	studio := service.NewStudio(service.StudioConfig{URL: os.Getenv("STUDIO_ENGINE_URL"), Token: os.Getenv("STUDIO_ENGINE_TOKEN"), Users: os.Getenv("STUDIO_USER_IDS")}, assetSvc, director, videoframe.New(videoframe.Options{Protocols: "file", Timeout: 120 * time.Second, MaxConcurrent: 2})).
@@ -406,6 +407,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 	workshops := service.NewWorkshops(studio, repository.NewWorkshopRepository(db, taskQueue), storeRegistry, service.FeishuConfig{
 		AppID: os.Getenv("STUDIO_FEISHU_APP_ID"), AppSecret: os.Getenv("STUDIO_FEISHU_APP_SECRET"), Base: os.Getenv("STUDIO_FEISHU_BASE_TOKEN"), Table: os.Getenv("STUDIO_FEISHU_TABLE_ID"),
 	})
+	if agentRT != nil {
+		agentRT.SetStudio(agentStudioAdapter{studio: studio, workshops: workshops, queue: taskQueue})
+	}
 	taskRepo.SetEnqueuer(taskQueue)       // 创建任务的事务里入队：任务、积分冻结、job 一起提交
 	stepRepo.SetEnqueuer(taskQueue)       // 后台试跑与 River job 在业务事务里一并提交。
 	marketingRepo.SetEnqueuer(taskQueue)  // 营销轮次与写脚本 job 在业务事务里一并提交。

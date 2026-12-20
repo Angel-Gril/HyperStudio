@@ -174,7 +174,10 @@ func TestToolRegistry_LabelsMatchFrontend(t *testing.T) {
 		"task_get": {"查询任务", "查任务"}, "skill_search": {"搜索技能", "技能"}, "skill_read": {"读取技能", "技能"},
 		"web_search": {"搜索网页", "搜索"}, "web_fetch": {"读取网页", "读网页"},
 		"canvas_inspect_video": {"查看视频", "看视频"}, "canvas_capture_frame": {"截取视频帧", "截帧"},
-		"show_card": {"展示卡片", "展示"},
+		"show_card":             {"展示卡片", "展示"},
+		"studio_list_playbooks": {"读取方法论", "读方法论"}, "studio_search_shots": {"搜全库镜头", "搜镜头"},
+		"studio_index_shots": {"拆镜打标", "拆镜"}, "studio_synthesize_playbook": {"归纳方法论", "归纳方法"},
+		"studio_produce": {"工作室自动剪辑", "自动剪辑"}, "studio_job_status": {"查剪辑任务", "查剪辑"},
 	}
 	for _, d := range AgentToolDecls("all", true, false) {
 		w, ok := want[d.Name]
@@ -207,9 +210,19 @@ func TestToolEnd_CarriesLabel(t *testing.T) {
 
 func TestToolRegistry_WebToolsAreAppended(t *testing.T) {
 	names := declNames(AgentToolDecls("all", true, false))
-	n := len(names)
-	if n < 15 || names[n-3] != "web_search" || names[n-2] != "web_fetch" || names[n-1] != "show_card" {
-		t.Errorf("联网工具追加在末尾，不动原有的顺序（提示词缓存）: %v", names)
+	idxWeb := -1
+	for i, n := range names {
+		if n == "web_search" {
+			idxWeb = i
+			break
+		}
+	}
+	if idxWeb < 12 || idxWeb+2 >= len(names) || names[idxWeb+1] != "web_fetch" || names[idxWeb+2] != "show_card" {
+		t.Errorf("联网工具与 show_card 应紧跟在既有工具之后，不动原有顺序（提示词缓存）: %v", names)
+	}
+	studioTail := []string{"studio_list_playbooks", "studio_search_shots", "studio_index_shots", "studio_synthesize_playbook", "studio_produce", "studio_job_status"}
+	if !reflect.DeepEqual(names[idxWeb+3:], studioTail) {
+		t.Errorf("studio 工具应追加在 show_card 末尾: got=%v want=%v", names[idxWeb+3:], studioTail)
 	}
 	// 所有任务模式都能用联网工具；它们的结果是资料，可以被脚本调用
 	for _, mode := range []string{"", "all", "script", "storyboard", "prompt"} {

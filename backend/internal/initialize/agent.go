@@ -3,6 +3,7 @@ package initialize
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -57,6 +58,75 @@ func ListenBridge(ac config.Agent) (net.Listener, error) {
 type agentRuntime struct {
 	server *http.Server
 	ln     net.Listener
+	bridge *agentsvc.AgentBridge
+}
+
+// SetStudio 在工作室与任务队列初始化后，把 AI 剪辑工作室工具桥接挂进 Agent 运行时。
+func (a *agentRuntime) SetStudio(s agentsvc.AgentStudioService) {
+	if a != nil && a.bridge != nil {
+		a.bridge.SetStudio(s)
+	}
+}
+
+type agentStudioQueue interface {
+	SubmitStudio(context.Context, uint64, model.StudioRequest) (string, error)
+	StudioStatus(context.Context, uint64, string) (*model.StudioStatus, error)
+}
+
+type agentStudioAdapter struct {
+	studio    *service.Studio
+	workshops *service.Workshops
+	queue     agentStudioQueue
+}
+
+func (a agentStudioAdapter) Allowed(uid uint64) bool { return a.studio != nil && a.studio.Allowed(uid) }
+
+func (a agentStudioAdapter) ListPlaybooks(ctx context.Context, uid uint64) ([]model.LibraryView, error) {
+	return a.workshops.Library(ctx, uid)
+}
+
+func (a agentStudioAdapter) SavePlaybook(ctx context.Context, uid uint64, title, body, ratio string, seconds int) (model.LibraryView, error) {
+	if ratio == "" {
+		ratio = "16:9"
+	}
+	if seconds <= 0 {
+		seconds = 45
+	}
+	raw, err := json.Marshal(map[string]any{
+		"title":   title,
+		"body":    body,
+		"tags":    []string{"方法论"},
+		"assets":  []any{},
+		"action":  "plan",
+		"pages":   []any{},
+		"accent":  "#5573EF",
+		"ratio":   ratio,
+		"seconds": seconds,
+		"voice":   "",
+	})
+	if err != nil {
+		return model.LibraryView{}, err
+	}
+	return a.workshops.Save(ctx, uid, 0, model.LibraryInput{Kind: "playbook", Title: title, Data: raw})
+}
+
+func (a agentStudioAdapter) SearchShots(ctx context.Context, uid uint64, query string, limit int) ([]model.StudioAssetShotView, error) {
+	return a.studio.SearchShots(ctx, uid, query, limit)
+}
+
+func (a agentStudioAdapter) ListShots(ctx context.Context, uid uint64, assetIDs []uint64) (map[string][]model.StudioAssetShotView, error) {
+	return a.studio.ListShots(ctx, uid, assetIDs)
+}
+
+func (a agentStudioAdapter) SubmitJob(ctx context.Context, uid uint64, r model.StudioRequest) (string, error) {
+	if _, err := a.studio.Check(uid, r); err != nil {
+		return "", err
+	}
+	return a.queue.SubmitStudio(ctx, uid, r)
+}
+
+func (a agentStudioAdapter) JobStatus(ctx context.Context, uid uint64, jobID string) (*model.StudioStatus, error) {
+	return a.queue.StudioStatus(ctx, uid, jobID)
 }
 
 // agentDeps 是装配运行时需要的已有服务。
@@ -137,7 +207,8 @@ func newAgentRuntime(cfg *config.Config, d agentDeps) (*agentRuntime, error) {
 	// Agent 服务产生的事件经 /events 推过来，由 Go 发给浏览器
 	platform := agenthandler.NewPlatformHandler(bridge).WithEventRelay(agentsvc.NewEventRelay(d.broadcaster))
 	return &agentRuntime{
-		ln: ln,
+		ln:     ln,
+		bridge: bridge,
 		// 没有读写超时：模型代理是长连接的流式响应，可能持续几分钟；防慢速攻击靠只监听内网并要求服务令牌
 		server: &http.Server{Handler: router.NewBridge(cfg.Server.Mode, platform, ac.ServiceToken), ReadHeaderTimeout: 10 * time.Second},
 	}, nil

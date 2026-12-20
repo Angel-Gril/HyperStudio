@@ -55,8 +55,9 @@ const DefaultModelDeadline = 30 * time.Minute
 
 // Agent 模型调用上游时使用的接口格式。
 const (
-	APIFormatOpenAI = "openai"
-	APIFormatGemini = "gemini"
+	APIFormatOpenAI          = "openai"
+	APIFormatOpenAIResponses = "openai-responses"
+	APIFormatGemini          = "gemini"
 )
 
 // ChannelRef 是模型绑定的一个渠道：渠道 key、上游模型名，以及插件协议或 Agent 接口格式。

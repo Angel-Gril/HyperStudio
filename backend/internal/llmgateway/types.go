@@ -100,8 +100,9 @@ type Request struct {
 
 // 上游接口格式；空值沿用 OpenAI 兼容接口。
 const (
-	FormatOpenAI = "openai"
-	FormatGemini = "gemini"
+	FormatOpenAI          = "openai"
+	FormatOpenAIResponses = "openai-responses"
+	FormatGemini          = "gemini"
 )
 
 // Target 是请求发往的渠道。
