@@ -1,0 +1,148 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+
+	"video-canvas/internal/model"
+	. "video-canvas/internal/service/agent"
+)
+
+type fakeAgentStudio struct {
+	allow     bool
+	playbooks []model.LibraryView
+	shots     []model.StudioAssetShotView
+	submitted []model.StudioRequest
+	status    *model.StudioStatus
+	saved     []struct{ title, body string }
+}
+
+func (f *fakeAgentStudio) Allowed(uint64) bool { return f.allow }
+
+func (f *fakeAgentStudio) ListPlaybooks(context.Context, uint64) ([]model.LibraryView, error) {
+	return f.playbooks, nil
+}
+
+func (f *fakeAgentStudio) SavePlaybook(_ context.Context, _ uint64, title, body, _ string, _ int) (model.LibraryView, error) {
+	f.saved = append(f.saved, struct{ title, body string }{title, body})
+	return model.LibraryView{ID: 99, LibraryInput: model.LibraryInput{Kind: "playbook", Title: title}}, nil
+}
+
+func (f *fakeAgentStudio) SearchShots(context.Context, uint64, string, int) ([]model.StudioAssetShotView, error) {
+	return f.shots, nil
+}
+
+func (f *fakeAgentStudio) ListShots(_ context.Context, _ uint64, _ []uint64) (map[string][]model.StudioAssetShotView, error) {
+	out := map[string][]model.StudioAssetShotView{}
+	for _, s := range f.shots {
+		k := strconv.FormatUint(s.AssetID, 10)
+		out[k] = append(out[k], s)
+	}
+	return out, nil
+}
+
+func (f *fakeAgentStudio) SubmitJob(_ context.Context, _ uint64, r model.StudioRequest) (string, error) {
+	f.submitted = append(f.submitted, r)
+	return "studio-job-42", nil
+}
+
+func (f *fakeAgentStudio) JobStatus(context.Context, uint64, string) (*model.StudioStatus, error) {
+	if f.status != nil {
+		return f.status, nil
+	}
+	return &model.StudioStatus{Status: "running"}, nil
+}
+
+func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
+	b := newBridgeEnv(t)
+
+	// 未挂载或未授权时，PrepareRun 不应下发 studio_* 工具
+	setup0, err := b.br.PrepareRun(context.Background(), platformCtx(900401, "all"), PrepareRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasTool(declNames(setup0.Tools), "studio_produce") {
+		t.Fatal("未挂载 Studio 时不应下发 studio_produce")
+	}
+
+	fake := &fakeAgentStudio{
+		allow: true,
+		playbooks: []model.LibraryView{
+			{
+				ID: 1,
+				LibraryInput: model.LibraryInput{
+					Kind:  "playbook",
+					Title: "地球脉动剪辑法",
+					Data:  json.RawMessage(`{"body":"宏观航拍开场→生态细节→情绪回归","ratio":"16:9","seconds":45,"tags":["方法论"]}`),
+				},
+			},
+		},
+		shots: []model.StudioAssetShotView{
+			{ID: 10, AssetID: 189, ShotIndex: 1, InMS: 0, OutMS: 4200, ShotType: "航拍大远景", Subject: "连绵雪山", Mood: "壮阔"},
+		},
+		status: &model.StudioStatus{
+			Status: "succeeded",
+			Result: json.RawMessage(`{"title":"纪录片法则","common_patterns":"大远景开篇","pacing_rules":"2-5秒快切"}`),
+		},
+	}
+	b.br.SetStudio(fake)
+
+	// 授权后 PrepareRun 应下发全部 studio_* 工具
+	setup1, err := b.br.PrepareRun(context.Background(), platformCtx(900402, "all"), PrepareRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"studio_list_playbooks", "studio_search_shots", "studio_index_shots", "studio_synthesize_playbook", "studio_produce", "studio_job_status"} {
+		if !hasTool(declNames(setup1.Tools), want) {
+			t.Fatalf("授权后缺少工具 %s", want)
+		}
+	}
+
+	tok, _ := b.token(t, "all")
+
+	// 1. 读取方法论
+	resPB := b.tool(t, tok, "studio_list_playbooks", map[string]any{})
+	if resPB.IsError || !strings.Contains(resPB.Content, "地球脉动剪辑法") {
+		t.Fatalf("studio_list_playbooks 返回异常: %+v", resPB)
+	}
+
+	// 2. 搜全库镜头
+	resSearch := b.tool(t, tok, "studio_search_shots", map[string]any{"q": "雪山", "limit": 5})
+	if resSearch.IsError || !strings.Contains(resSearch.Content, "连绵雪山") {
+		t.Fatalf("studio_search_shots 返回异常: %+v", resSearch)
+	}
+
+	// 3. 自动出片（传 playbook_id 自动挂载规则、未传 asset_ids 自动开 use_library）
+	resProd := b.tool(t, tok, "studio_produce", map[string]any{
+		"topic":            "从雪山到海岛",
+		"playbook_id":      "1",
+		"notes":            "节奏明快",
+		"duration_seconds": 45,
+	})
+	if resProd.IsError || len(fake.submitted) != 1 {
+		t.Fatalf("studio_produce 失败: %+v submitted=%d", resProd, len(fake.submitted))
+	}
+	got := fake.submitted[0]
+	if got.Action != "produce" || !got.UseLibrary || got.DurationMS != 45000 || got.Voice != "alloy" {
+		t.Fatalf("studio_produce 提交参数不符: %+v", got)
+	}
+	if !strings.Contains(got.Notes, "宏观航拍开场") || !strings.Contains(got.Notes, "节奏明快") {
+		t.Fatalf("playbook_id 未正确合并到 notes: %q", got.Notes)
+	}
+
+	// 4. 拆镜 & 归纳 & 查询状态自动保存方法论
+	resIdx := b.tool(t, tok, "studio_index_shots", map[string]any{"asset_id": "189"})
+	if resIdx.IsError || fake.submitted[len(fake.submitted)-1].Action != "index_shots" {
+		t.Fatalf("studio_index_shots 失败: %+v", resIdx)
+	}
+	resSyn := b.tool(t, tok, "studio_synthesize_playbook", map[string]any{
+		"asset_ids":              []string{"189", "191"},
+		"save_as_playbook_title": "新归纳法则",
+	})
+	if resSyn.IsError || len(fake.saved) != 1 || fake.saved[0].title != "新归纳法则" {
+		t.Fatalf("studio_synthesize_playbook 未自动保存方法论: res=%+v saved=%+v", resSyn, fake.saved)
+	}
+}

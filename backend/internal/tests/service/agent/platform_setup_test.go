@@ -57,9 +57,14 @@ func TestPrepareRun_ToolsFollowTheModeAndVision(t *testing.T) {
 	if !hasTool(toolNames(all.Tools), "canvas_arrange") || hasTool(toolNames(prompt.Tools), "canvas_arrange") {
 		t.Errorf("工具随任务模式变化: all=%v prompt=%v", toolNames(all.Tools), toolNames(prompt.Tools))
 	}
-	want := AgentToolDecls("all", true, false)
+	var want []ToolDecl
+	for _, d := range AgentToolDecls("all", true, false) {
+		if !strings.HasPrefix(d.Name, "studio_") {
+			want = append(want, d)
+		}
+	}
 	if len(all.Tools) != len(want) {
-		t.Errorf("和令牌模式下发的声明一致: %d vs %d", len(all.Tools), len(want))
+		t.Errorf("未配置 Studio 时应下发除 studio_* 外的全部声明: %d vs %d", len(all.Tools), len(want))
 	}
 	for _, d := range all.Tools {
 		if d.Executor != ToolExecServer || d.Description == "" || len(d.Parameters) == 0 {

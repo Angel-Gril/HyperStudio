@@ -78,6 +78,7 @@ services:
       STUDIO_TTS_BASE_URL: ${STUDIO_TTS_BASE_URL:-}
       STUDIO_TTS_MODEL: ${STUDIO_TTS_MODEL:-}
       STUDIO_TTS_VOICE: ${STUDIO_TTS_VOICE:-}
+      STUDIO_TTS_FORMAT: ${STUDIO_TTS_FORMAT:-}
       APP_UPDATE_REPO: Angel-Gril/HyperStudio
     volumes:
     - backend_assets:/app/data/assets

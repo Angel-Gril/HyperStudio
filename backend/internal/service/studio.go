@@ -64,9 +64,15 @@ type studioVoice interface {
 }
 
 func (s *Studio) allowed(uid uint64) bool {
+	if s == nil {
+		return false
+	}
 	ids := strings.Split(s.cfg.Users, ",")
 	return uid != 0 && slices.ContainsFunc(ids, func(id string) bool { v := strings.TrimSpace(id); return v == "*" || v == strconv.FormatUint(uid, 10) })
 }
+
+// Allowed 返回指定用户是否已获得 AI 剪辑工作室授权。
+func (s *Studio) Allowed(uid uint64) bool { return s.allowed(uid) }
 
 // Capabilities 仅暴露布尔值。引擎离线时保留独立可用的 Astra 能力。
 func (s *Studio) Capabilities(ctx context.Context, uid uint64) model.StudioCapabilities {
@@ -202,7 +208,11 @@ func (s *Studio) Execute(ctx context.Context, uid uint64, r model.StudioRequest)
 		if e != nil {
 			return nil, errcode.ErrStudioUnavailable.WithMsg("配音失败，请检查语音模型与额度")
 		}
-		v, e := s.assets.Upload(ctx, uid, UploadInput{FileName: "narration.mp3", Size: int64(len(b)), Body: bytes.NewReader(b)})
+		fileName := "narration.mp3"
+		if len(b) >= 12 && bytes.HasPrefix(b, []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WAVE")) {
+			fileName = "narration.wav"
+		}
+		v, e := s.assets.Upload(ctx, uid, UploadInput{FileName: fileName, Size: int64(len(b)), Body: bytes.NewReader(b)})
 		if e != nil {
 			return nil, e
 		}

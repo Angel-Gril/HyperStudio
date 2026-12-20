@@ -43,14 +43,15 @@ func (c *Client) ttsEndpoint() (string, string) {
 	return base, key
 }
 
-// Speech 合成用户确认的配音文本，返回 MP3（独立 TTS 端点亦兼容 WAV）。上传素材时由存储服务继续校验格式与时长。
+// Speech 合成用户确认的配音文本，返回 MP3 或 WAV（兼容 MiMo 等独立 TTS 端点）。上传素材时由存储服务继续校验格式与时长。
 func (c *Client) Speech(ctx context.Context, text, voice string) ([]byte, error) {
 	text = strings.TrimSpace(text)
-	if text == "" || utf8.RuneCountInString(text) > 2000 || !slices.Contains([]string{"alloy", "echo", "nova"}, voice) {
-		return nil, ErrInvalidInput
-	}
 	if c == nil {
 		return nil, ErrUnavailable
+	}
+	allowedVoice := slices.Contains([]string{"alloy", "echo", "nova"}, voice) || (c.config.TTSVoice != "" && voice == c.config.TTSVoice)
+	if text == "" || utf8.RuneCountInString(text) > 2000 || !allowedVoice {
+		return nil, ErrInvalidInput
 	}
 	base, key := c.ttsEndpoint()
 	if !validEndpoint(base, key) {
@@ -64,10 +65,11 @@ func (c *Client) Speech(ctx context.Context, text, voice string) ([]byte, error)
 	if c.config.TTSVoice != "" {
 		actualVoice = c.config.TTSVoice
 	}
+	format := c.ttsFormat(modelName)
 	ctx, cancel := context.WithTimeout(outbound.WithPrivateURL(ctx), 2*time.Minute)
 	defer cancel()
 	payload, err := json.Marshal(map[string]string{
-		"model": modelName, "input": text, "voice": actualVoice, "response_format": "mp3",
+		"model": modelName, "input": text, "voice": actualVoice, "response_format": format,
 	})
 	if err != nil {
 		return nil, ErrInvalidInput
@@ -76,11 +78,22 @@ func (c *Client) Speech(ctx context.Context, text, voice string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	// 兼容带 ID3、直接以 MPEG Layer III 音频帧开头的 MP3，以及部分独立 TTS 网关返回的 WAV。
+	// 兼容带 ID3、直接以 MPEG Layer III 音频帧开头的 MP3，以及 MiMo 等独立 TTS 网关返回的 WAV。
 	isMP3 := len(audio) >= 4 && (bytes.HasPrefix(audio, []byte("ID3")) || (audio[0] == 0xff && audio[1]&0xe6 == 0xe2))
-	isWAV := c.config.TTSBaseURL != "" && len(audio) >= 12 && bytes.HasPrefix(audio, []byte("RIFF")) && bytes.Equal(audio[8:12], []byte("WAVE"))
+	isWAV := (format == "wav" || c.config.TTSBaseURL != "") && len(audio) >= 12 && bytes.HasPrefix(audio, []byte("RIFF")) && bytes.Equal(audio[8:12], []byte("WAVE"))
 	if !isMP3 && !isWAV {
 		return nil, ErrUnavailable
 	}
 	return audio, nil
+}
+
+func (c *Client) ttsFormat(modelName string) string {
+	switch c.config.TTSFormat {
+	case "wav", "mp3":
+		return c.config.TTSFormat
+	}
+	if strings.Contains(strings.ToLower(modelName), "mimo") {
+		return "wav"
+	}
+	return "mp3"
 }

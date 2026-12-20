@@ -219,8 +219,8 @@ func validateChannels(kind string, list []ChannelRef, add func(path, msg string)
 		switch {
 		case kind != KindAgent && c.APIFormat != "":
 			add(base+".api_format", "只有 Agent 模型可以选择接口格式")
-		case kind == KindAgent && c.Format() != APIFormatOpenAI && c.Format() != APIFormatGemini:
-			add(base+".api_format", "接口格式只能是 openai 或 gemini")
+		case kind == KindAgent && c.Format() != APIFormatOpenAI && c.Format() != APIFormatOpenAIResponses && c.Format() != APIFormatGemini:
+			add(base+".api_format", "接口格式只能是 openai、openai-responses 或 gemini")
 		}
 		validatePathPrefix(kind, c, base+".path_prefix", add)
 	}
@@ -235,7 +235,7 @@ func validatePathPrefix(kind string, c ChannelRef, path string, add func(path, m
 	switch {
 	case kind != KindAgent:
 		add(path, "只有 Agent 模型可以设置接口路径前缀；其他模型在所选协议的设置里填")
-	case c.Format() != APIFormatOpenAI:
+	case c.Format() != APIFormatOpenAI && c.Format() != APIFormatOpenAIResponses:
 		add(path, "只有 OpenAI 兼容格式可以设置接口路径前缀，Gemini 格式的路径固定")
 	case utf8.RuneCountInString(c.PathPrefix) > maxPathPrefixLen:
 		add(path, fmt.Sprintf("不能超过 %d 个字符", maxPathPrefixLen))

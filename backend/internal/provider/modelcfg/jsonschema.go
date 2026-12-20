@@ -163,7 +163,7 @@ func channelRefSchema() obj {
 			"description": "这个渠道上的上游模型名（工作流型插件里是工作流 id），由模型选的协议插件解释",
 		},
 		"protocol":   protocolSchema(),
-		"api_format": enum("接口格式（仅 agent），不填等于 openai", APIFormatOpenAI, APIFormatGemini),
+		"api_format": enum("接口格式（仅 agent），不填等于 openai", APIFormatOpenAI, APIFormatOpenAIResponses, APIFormatGemini),
 		"path_prefix": obj{
 			"type": "string", "maxLength": maxPathPrefixLen, "pattern": pathPrefixRe.String(),
 			"description": "接口路径里的版本段（仅 agent 的 openai 格式），如 /v4；不填等于 /v1，填 / 表示不加前缀",

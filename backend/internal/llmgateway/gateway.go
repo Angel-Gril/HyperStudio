@@ -136,11 +136,14 @@ func (g *Gateway) Stream(ctx context.Context, tg Target, req Request, emit func(
 	if err != nil {
 		return nil, err
 	}
-	if tg.Format == FormatGemini {
+	switch tg.Format {
+	case FormatGemini:
 		body, err = ToGemini(body)
-		if err != nil {
-			return nil, err
-		}
+	case FormatOpenAIResponses:
+		body, err = ToResponses(body)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return g.run(ctx, tg, base, body, emit, nil)
 }
@@ -158,11 +161,14 @@ func (g *Gateway) StreamRaw(ctx context.Context, tg Target, body []byte, lim Raw
 	if err != nil {
 		return nil, err
 	}
-	if tg.Format == FormatGemini {
+	switch tg.Format {
+	case FormatGemini:
 		clean, err = ToGemini(clean)
-		if err != nil {
-			return nil, err
-		}
+	case FormatOpenAIResponses:
+		clean, err = ToResponses(clean)
+	}
+	if err != nil {
+		return nil, err
 	}
 	return g.run(ctx, tg, base, clean, emit, raw)
 }
@@ -239,11 +245,20 @@ func (g *Gateway) run(ctx context.Context, tg Target, base *url.URL, body []byte
 	defer release()
 
 	b := g.budgetsFor(tg, body)
+	fellBackResponses := false
 	for attempt := 0; ; attempt++ {
 		start := time.Now()
 		var first time.Time
 		out := g.attempt(ctx, tg, base, body, b, emit, raw, &first)
 		g.observe(ctx, tg, base, body, attempt+1, start, first, b, out)
+		if !fellBackResponses && !out.delivered && (tg.Format == "" || tg.Format == FormatOpenAI) && isResponsesOnlyError(out.err) && ctx.Err() == nil {
+			if converted, cerr := ToResponses(body); cerr == nil {
+				fellBackResponses = true
+				tg.Format = FormatOpenAIResponses
+				body = converted
+				continue
+			}
+		}
 		if errors.Is(out.err, ErrIdleTimeout) && !out.delivered && attempt < maxIdleRetries && ctx.Err() == nil {
 			continue
 		}
@@ -288,10 +303,14 @@ func redactKey(s, key string) string {
 
 // endpointOf 返回实际请求的地址。
 func endpointOf(tg Target, base *url.URL) string {
-	if tg.Format == FormatGemini {
+	switch tg.Format {
+	case FormatGemini:
 		return geminiEndpoint(base, tg.UpstreamModel)
+	case FormatOpenAIResponses:
+		return strings.TrimRight(base.String(), "/") + normalizePathPrefix(tg.PathPrefix) + responsesEndpoint
+	default:
+		return strings.TrimRight(base.String(), "/") + normalizePathPrefix(tg.PathPrefix) + chatEndpoint
 	}
-	return strings.TrimRight(base.String(), "/") + normalizePathPrefix(tg.PathPrefix) + chatEndpoint
 }
 
 // attemptOut 是一次尝试的结果：run 据此决定是否重试、观察者据此记日志。
@@ -485,6 +504,8 @@ func (g *Gateway) do(ctx context.Context, tg Target, base *url.URL, body []byte,
 	switch {
 	case tg.Format == FormatGemini:
 		res, err = readGeminiResponse(resp, emit, w.touch, raw, w.onFinish)
+	case tg.Format == FormatOpenAIResponses:
+		res, err = readResponsesResponse(resp, emit, w.touch, raw, w.onFinish)
 	case !streaming:
 		res, err = readWhole(resp.Body, emit, raw)
 	default:

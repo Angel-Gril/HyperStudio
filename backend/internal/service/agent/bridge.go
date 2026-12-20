@@ -84,6 +84,7 @@ type BridgeDeps struct {
 	Drama            AgentDramaService       // 短剧项目、分集和任务
 	DramaSegments    AgentDramaSegments      // 短剧片段编辑
 	DramaApprovalKey []byte                  // 使用现有服务令牌签名，审批重启重放仍可校验
+	Studio           AgentStudioService      // AI 剪辑工作室（方法论、全库拆镜检索、自动剪辑出片）；为 nil 时不下发 studio_* 工具
 	// RunUsage 按调用记录汇总一个运行的用量（模型代理要用它算本轮已花的积分）；为 nil 时模型代理不可用
 	RunUsage RunUsageSource
 	Now      func() time.Time // 为 nil 取系统时间
@@ -115,6 +116,9 @@ type AgentBridge struct {
 
 // SetDisabledTools 设置停用的工具名（配置项），PrepareRun 下发工具声明时去掉它们，并把名单告诉 Agent（它自己的工具靠名单决定启用与否）。
 func (b *AgentBridge) SetDisabledTools(names []string) { b.disabledTools = slices.Clone(names) }
+
+// SetStudio 在装配后期绑定 AI 剪辑工作室桥接服务（工作室与任务队列在 Agent 桥之后初始化）。
+func (b *AgentBridge) SetStudio(s AgentStudioService) { b.d.Studio = s }
 
 // NewAgentBridge 创建桥。
 func NewAgentBridge(d BridgeDeps) *AgentBridge {

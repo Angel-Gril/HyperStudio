@@ -87,6 +87,13 @@ var toolSpecs = []toolSpec{
 	{name: "admin_query", label: "查询后台记录", verb: "查询", scriptable: true, modes: []string{model.AgentModeAdmin}, run: (*AgentBridge).toolAdminQuery},
 	{name: "admin_get_resource", label: "读取后台资源", verb: "读取", scriptable: true, modes: []string{model.AgentModeAdmin}, run: (*AgentBridge).toolAdminGetResource},
 	{name: "admin_preview_test_run", label: "预检试跑输入", verb: "预检", scriptable: true, modes: []string{model.AgentModeAdmin}, run: (*AgentBridge).toolAdminPreviewTestRun},
+	// AI 剪辑工作室工具组：追加在末尾以保持提示词缓存稳定，仅在 Studio 已配置且当前用户获授权时下发。
+	{name: "studio_list_playbooks", label: "读取方法论", verb: "读方法论", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioListPlaybooks},
+	{name: "studio_search_shots", label: "搜全库镜头", verb: "搜镜头", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioSearchShots},
+	{name: "studio_index_shots", label: "拆镜打标", verb: "拆镜", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioIndexShots},
+	{name: "studio_synthesize_playbook", label: "归纳方法论", verb: "归纳方法", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioSynthesizePlaybook},
+	{name: "studio_produce", label: "工作室自动剪辑", verb: "自动剪辑", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioProduce},
+	{name: "studio_job_status", label: "查剪辑任务", verb: "查剪辑", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioJobStatus},
 }
 
 // layoutModes 是能排列、删除和生成的任务模式：全能创作、分镜搭建和短剧助手。
