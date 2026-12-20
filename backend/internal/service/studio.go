@@ -118,6 +118,8 @@ func (s *Studio) Check(uid uint64, r model.StudioRequest) (string, error) {
 		return checkIndexShots(r)
 	case "synthesize":
 		return s.checkSynthesize(r)
+	case "code_motion":
+		return s.checkCodeMotion(r)
 	}
 	path, err := checkEngineAction(r)
 	if err != nil {
@@ -226,6 +228,9 @@ func (s *Studio) Execute(ctx context.Context, uid uint64, r model.StudioRequest)
 	}
 	if r.Action == "synthesize" {
 		return s.synthesizeStyle(ctx, uid, r)
+	}
+	if r.Action == "code_motion" {
+		return s.renderCodeMotion(ctx, uid, r)
 	}
 	var data []byte
 	if r.Action == "popost" || r.Action == "firered" {

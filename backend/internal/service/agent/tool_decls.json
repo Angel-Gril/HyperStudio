@@ -1652,5 +1652,99 @@
       }
     }
   }
+},
+{
+  "name": "studio_render_code",
+  "description": "提交自定义 HTML/CSS/SVG + GSAP 代码到 HyperFrames 沙盒引擎渲染成 1080p MP4 视频（1 至 60 秒）。支持通过 media_slots 嵌入当前账号已授权的图片或视频素材（视频建议设 as_frame=true 抽高清静图以节省内存，或设 false 预裁不超过 15 秒轻量片段）。代码在 #stage 容器内渲染，已预置 GSAP 与暂停态主时间线变量 timeline（挂在 window.__timelines.studio），并通过 assets/media/<slot>.jpg 或 .mp4（以及 window.__MEDIA__[slot]）引用挂载素材。严格断网沙盒，禁止写外网 URL 或 <script> 标签。返回 job_id，用 studio_job_status 获取生成的视频资产 ID。",
+  "parameters": {
+    "type": "object",
+    "required": [
+      "html"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "片段标题，最多 60 字"
+      },
+      "ratio": {
+        "type": "string",
+        "enum": [
+          "16:9",
+          "9:16",
+          "1:1"
+        ],
+        "description": "画幅比例，默认 16:9（1920x1080）"
+      },
+      "duration_seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60,
+        "description": "渲染时长（秒），范围 1 至 60，包装镜头建议 3 至 12 秒，默认 5"
+      },
+      "fps": {
+        "type": "integer",
+        "enum": [
+          24,
+          30
+        ],
+        "description": "帧率，默认 30"
+      },
+      "html": {
+        "type": "string",
+        "description": "放进 #stage 容器内的纯 HTML/SVG 片段（禁止 <script>/<iframe>/<!doctype> 及外网链接）"
+      },
+      "css": {
+        "type": "string",
+        "description": "自定义 CSS 样式（禁止 </style> 与 @import）"
+      },
+      "script": {
+        "type": "string",
+        "description": "使用预置 timeline（gsap.timeline({paused:true})）编排逐帧动画的 JS 代码（禁止 </script> 与网络请求）"
+      },
+      "media_slots": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "required": [
+            "slot",
+            "asset_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "slot": {
+              "type": "string",
+              "description": "槽位名（字母/数字/_/-，如 hero），页面通过 window.__MEDIA__.hero 或 assets/media/hero.jpg|.mp4 引用"
+            },
+            "asset_id": {
+              "type": "string",
+              "description": "当前账号的已授权图片或视频素材编号（纯数字字符串）"
+            },
+            "in_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "视频素材的抽帧时间点或裁剪入点（毫秒）"
+            },
+            "out_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "视频素材的裁剪出点（毫秒，as_frame=false 时生效，单段最多 15 秒）"
+            },
+            "as_frame": {
+              "type": "boolean",
+              "description": "对视频素材是否仅抽取 in_ms 处的 1080p 高清静图（.jpg）；地图叠图/推拉镜/分屏排版推荐设为 true"
+            }
+          }
+        }
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 25,
+        "description": "可选，提交后最多同步等待多少秒，默认 0"
+      }
+    }
+  }
 }
 ]
