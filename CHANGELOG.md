@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
+### 画布 Agent 接管剪辑全链路、MiMo WAV 语音与 Responses API 兼容
+
+- 新增**MiMo WAV 语音合成兼容**：`studioplan` 新增 `STUDIO_TTS_FORMAT`（支持 `wav`/`mp3`，识别到 `mimo` 模型自动默认 `wav`），兼容 `STUDIO_TTS_VOICE` 音色透传与 RIFF/WAVE 校验；配音入库按文件头自动区分 `narration.wav` 与 `narration.mp3`。
+- 新增**Web 端画布 Agent（小镜）AI 剪辑工作室工具组**：动态下发 6 个受权限控制的 `studio_*` 工具（`studio_list_playbooks`、`studio_search_shots`、`studio_index_shots`、`studio_synthesize_playbook`、`studio_produce`、`studio_job_status`），更新系统提示词至版本 42。授权用户在网页画布内直接与小镜对话即可完成拆镜打标、方法论归纳与挂载、全库搜镜、配音自动出片及进度追踪。
+- 新增**OpenAI Responses API 网关支持**：`llmgateway` 与 `modelcfg` 新增 `openai-responses` 接口格式及双向流式协议翻译（完整支持工具调用、多模态图片、思考增量与用量结算）；既有 `openai` 格式渠道遇到仅开放 `/v1/responses` 的上游 400/404 响应时自动透明回退重试，无缝支持 Responses-only 渠道上的 `gpt-6.3-astra` 等模型。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.12.0/docs/prebuilt.md)操作。使用 v0.11.0 发布版的站点请先备份 PostgreSQL、Agent SQLite 与 `.env`，保留原项目名和配置，下载并校验新版 `docker-compose.release.yml` 后执行以下命令：
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.11.0] - 2026-12-20
 
 ### AI 剪辑闭环与 4K 拆镜提速
