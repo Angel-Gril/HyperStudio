@@ -269,38 +269,48 @@ func (s *responsesStreamState) finishFromResponse(resp *responsesBody) error {
 	}
 	// 部分上游网关不逐字推 delta，只在 response.completed.output 里给完整结果。
 	if s.acc.text.Len() == 0 && len(s.acc.calls) == 0 {
-		for idx, item := range resp.Output {
-			switch item.Type {
-			case "message":
-				for _, part := range item.Content {
-					if part.Text != "" {
-						s.emitTextDelta(part.Text)
-					}
-				}
-			case "function_call":
-				tr := s.startToolCall(item.ID, idx, item.CallID, item.Name)
-				if !tr.argsSent && item.Arguments != "" {
-					s.emitToolArgsDelta(item.ID, idx, item.Arguments)
-				}
+		s.emitFallbackOutputs(resp.Output)
+	}
+	reason := responsesFinishReason(len(s.acc.calls) > 0, resp.Status)
+	s.finalizeStream(reason, toResponsesUsage(resp.Usage))
+	return nil
+}
+
+func (s *responsesStreamState) emitFallbackOutputs(items []responsesOutputItem) {
+	for idx, item := range items {
+		switch item.Type {
+		case "message":
+			for _, part := range item.Content {
+				s.emitTextDelta(part.Text)
+			}
+		case "function_call":
+			tr := s.startToolCall(item.ID, idx, item.CallID, item.Name)
+			if !tr.argsSent {
+				s.emitToolArgsDelta(item.ID, idx, item.Arguments)
 			}
 		}
 	}
-	reason := "stop"
-	if len(s.acc.calls) > 0 {
-		reason = "tool_calls"
-	} else if resp.Status == "incomplete" {
-		reason = "length"
+}
+
+func responsesFinishReason(hasCalls bool, status string) string {
+	if hasCalls {
+		return "tool_calls"
 	}
-	var u *Usage
-	if resp.Usage != nil {
-		u = &Usage{
-			InputTokens:  resp.Usage.InputTokens,
-			OutputTokens: resp.Usage.OutputTokens,
-			CachedTokens: resp.Usage.InputTokensDetails.CachedTokens,
-		}
+	if status == "incomplete" {
+		return "length"
 	}
-	s.finalizeStream(reason, u)
-	return nil
+	return "stop"
+}
+
+func toResponsesUsage(u *responsesUsage) *Usage {
+	if u == nil {
+		return nil
+	}
+	return &Usage{
+		InputTokens:  u.InputTokens,
+		OutputTokens: u.OutputTokens,
+		CachedTokens: u.InputTokensDetails.CachedTokens,
+	}
 }
 
 func (s *responsesStreamState) finalizeStream(reason string, u *Usage) {
