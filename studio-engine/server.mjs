@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { constants } from "node:fs";
 import { EngineError, invalid, missing, tooLarge, cli, present, executable } from "./runtime.mjs";
 import { validateMotion, render, projectFiles, importProject, archive } from "./motion.mjs";
+import { renderCode } from "./code-render.mjs";
 import { analyze } from "./analysis.mjs";
 import { remix } from "./remix.mjs";
 
@@ -14,6 +15,7 @@ const routes = new Map([
   ["/v1/popost/remix", "remix"],
   ["/v1/firered/analyze", "firered"],
   ["/v1/hyperframes/render", "hyperframes"],
+  ["/v1/hyperframes/render-code", "hyperframes_code"],
   ["/v1/openmotion/archive", "zip"],
   ["/v1/openmotion/import", "openmotion"],
 ]);
@@ -77,8 +79,10 @@ async function receive(req, video) {
 
 async function execute(req, res, name, config, signal) {
   const video = name === "popost" || name === "firered";
-  const input = name === "remix" ? null : await receive(req, video);
-  if (name !== "remix" && !(await capabilities(config))[name]) throw missing(name);
+  const capName = name === "hyperframes_code" ? "hyperframes" : name;
+  const input =
+    name === "remix" || name === "hyperframes_code" ? null : await receive(req, video);
+  if (name !== "remix" && !(await capabilities(config))[capName]) throw missing(capName);
   if (name === "zip" || name === "openmotion") {
     const bytes = archive(projectFiles(input));
     if (name === "zip") return send(res, "application/zip", bytes);
@@ -88,6 +92,7 @@ async function execute(req, res, name, config, signal) {
   try {
     const job = { dir, signal };
     if (name === "remix") return json(res, await remix(req, job));
+    if (name === "hyperframes_code") return send(res, "video/mp4", await renderCode(req, job));
     if (video) {
       await writeFile(join(dir, "input.mp4"), input, { signal });
       return json(res, await analyze(name, job, config.firered));

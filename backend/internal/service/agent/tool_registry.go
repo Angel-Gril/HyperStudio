@@ -94,6 +94,7 @@ var toolSpecs = []toolSpec{
 	{name: "studio_synthesize_playbook", label: "归纳方法论", verb: "归纳方法", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioSynthesizePlaybook},
 	{name: "studio_produce", label: "工作室自动剪辑", verb: "自动剪辑", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioProduce},
 	{name: "studio_job_status", label: "查剪辑任务", verb: "查剪辑", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioJobStatus},
+	{name: "studio_render_code", label: "代码渲染视频", verb: "代码渲染", scriptable: true, modes: layoutModes, run: (*AgentBridge).toolStudioRenderCode},
 }
 
 // layoutModes 是能排列、删除和生成的任务模式：全能创作、分镜搭建和短剧助手。

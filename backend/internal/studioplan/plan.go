@@ -89,18 +89,37 @@ type Plan struct {
 	Shots    []Shot `json:"shots"`
 }
 
+// CodeMediaSlot 描述代码渲染镜头要嵌入的授权素材槽位。
+type CodeMediaSlot struct {
+	Slot    string `json:"slot"`
+	AssetID uint64 `json:"asset_id"`
+	InMS    int64  `json:"in_ms,omitempty"`
+	OutMS   int64  `json:"out_ms,omitempty"`
+	AsFrame bool   `json:"as_frame,omitempty"`
+}
+
+// CodeMotion 描述单段自定义 HyperFrames HTML/CSS/GSAP 代码动效。
+type CodeMotion struct {
+	HTML   string          `json:"html"`
+	CSS    string          `json:"css,omitempty"`
+	Script string          `json:"script,omitempty"`
+	FPS    int             `json:"fps,omitempty"`
+	Media  []CodeMediaSlot `json:"media,omitempty"`
+}
+
 // Shot 的入点和出点均是素材内的毫秒位置，主轨顺序由数组决定。
 type Shot struct {
-	Kind      string `json:"kind"`
-	AssetID   uint64 `json:"asset_id"`
-	InMS      int64  `json:"in_ms"`
-	OutMS     int64  `json:"out_ms"`
-	Title     string `json:"title"`
-	Subtitle  string `json:"subtitle"`
-	Voiceover string `json:"voiceover"`
-	Prompt    string `json:"prompt"`
-	Style     string `json:"style"`
-	Accent    string `json:"accent"`
+	Kind      string      `json:"kind"`
+	AssetID   uint64      `json:"asset_id"`
+	InMS      int64       `json:"in_ms"`
+	OutMS     int64       `json:"out_ms"`
+	Title     string      `json:"title"`
+	Subtitle  string      `json:"subtitle"`
+	Voiceover string      `json:"voiceover"`
+	Prompt    string      `json:"prompt"`
+	Style     string      `json:"style"`
+	Accent    string      `json:"accent"`
+	Code      *CodeMotion `json:"code,omitempty"`
 }
 
 // Validate 验证输入上限、素材清单和切点顺序，避免无效输入触发上传或计费。

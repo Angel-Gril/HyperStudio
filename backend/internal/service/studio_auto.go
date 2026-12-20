@@ -131,6 +131,23 @@ func (s *Studio) prepare(ctx context.Context, uid uint64, r model.StudioRequest,
 		}
 		// 字幕由多轨合成统一烧录，避免在动效画面中二次叠字。
 		input := model.StudioRequest{Action: "hyperframes", Title: shot.Title, Style: shot.Style, Ratio: r.Ratio, DurationMS: shot.OutMS, Accent: shot.Accent}
+		if shot.Code != nil && strings.TrimSpace(shot.Code.HTML) != "" {
+			mediaSlots := make([]model.CodeMediaSlot, 0, len(shot.Code.Media))
+			for _, m := range shot.Code.Media {
+				mediaSlots = append(mediaSlots, model.CodeMediaSlot{Slot: m.Slot, AssetID: m.AssetID, InMS: m.InMS, OutMS: m.OutMS, AsFrame: m.AsFrame})
+			}
+			input = model.StudioRequest{
+				Action:     "code_motion",
+				Title:      shot.Title,
+				Ratio:      r.Ratio,
+				DurationMS: shot.OutMS,
+				CodeHTML:   shot.Code.HTML,
+				CodeCSS:    shot.Code.CSS,
+				CodeScript: shot.Code.Script,
+				CodeFPS:    shot.Code.FPS,
+				CodeMedia:  mediaSlots,
+			}
+		}
 		a, err := s.material(ctx, uid, input)
 		if err != nil {
 			return errcode.ErrStudioUnavailable.WithMsg("请检查 HyperFrames 服务。")

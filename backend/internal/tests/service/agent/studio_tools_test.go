@@ -145,4 +145,23 @@ func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
 	if resSyn.IsError || len(fake.saved) != 1 || fake.saved[0].title != "新归纳法则" {
 		t.Fatalf("studio_synthesize_playbook 未自动保存方法论: res=%+v saved=%+v", resSyn, fake.saved)
 	}
+
+	// 5. 自定义代码视频渲染（带 media_slots）
+	resCode := b.tool(t, tok, "studio_render_code", map[string]any{
+		"title":            "雪山海拔动效卡",
+		"duration_seconds": 6,
+		"html":             `<img src="assets/media/bg.jpg"><h1>8848m</h1>`,
+		"css":              "h1{color:#fff}",
+		"script":           `timeline.from("h1",{opacity:0,duration:1},0);`,
+		"media_slots": []map[string]any{
+			{"slot": "bg", "asset_id": "189", "in_ms": 4000, "as_frame": true},
+		},
+	})
+	if resCode.IsError {
+		t.Fatalf("studio_render_code 失败: %+v", resCode)
+	}
+	lastReq := fake.submitted[len(fake.submitted)-1]
+	if lastReq.Action != "code_motion" || lastReq.DurationMS != 6000 || len(lastReq.CodeMedia) != 1 || lastReq.CodeMedia[0].AssetID != 189 || !lastReq.CodeMedia[0].AsFrame {
+		t.Fatalf("studio_render_code 提交参数不符: %+v", lastReq)
+	}
 }

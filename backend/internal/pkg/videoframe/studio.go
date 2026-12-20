@@ -38,6 +38,29 @@ func (e *Extractor) ExtractAudio(ctx context.Context, src, dst string) error {
 	return err
 }
 
+// TrimClip 将本地视频按起止区间裁剪并轻量化转码为 1080p 以内的静音 H.264 MP4，供 HyperFrames 沙盒低内存嵌入。
+func (e *Extractor) TrimClip(ctx context.Context, src, dst string, startMS, durationMS int64) error {
+	if startMS < 0 {
+		startMS = 0
+	}
+	if durationMS <= 0 {
+		durationMS = 5000
+	}
+	if durationMS > 15000 {
+		durationMS = 15000
+	}
+	_, _, err := e.runBoth(ctx, e.ffmpeg, "-hide_banner", "-y",
+		"-protocol_whitelist", e.protocols,
+		"-ss", fmt.Sprintf("%.3f", float64(startMS)/1000),
+		"-i", src,
+		"-t", fmt.Sprintf("%.3f", float64(durationMS)/1000),
+		"-vf", "scale='min(1920,iw)':-2:force_original_aspect_ratio=decrease,fps=30",
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+		"-an", "-movflags", "+faststart",
+		dst)
+	return err
+}
+
 // AudioPauses 用 silencedetect 检测音轨中的停顿时间点（毫秒，升序），辅助分析旁白留白与节奏转折。
 func (e *Extractor) AudioPauses(ctx context.Context, src string) ([]int64, error) {
 	_, stderr, err := e.runBoth(ctx, e.ffmpeg, "-hide_banner",
