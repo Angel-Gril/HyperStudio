@@ -110,6 +110,7 @@ function CutEditor({
   onBusy: (id: string, busy: boolean) => void;
 }) {
   const exportCut = useCutExport(id, readOnly);
+  const [comparing, setComparing] = useState(false);
   const node = useNodesData<CanvasNode>(open === null ? [] : [id])[0];
   const busy = exportCut.busy;
   useEffect(() => {
@@ -135,7 +136,8 @@ function CutEditor({
           {exportCut.enabled && (
             <Button
               size="sm"
-              disabled={!cutSummary(timeline).count || busy}
+              disabled={!cutSummary(timeline).count || busy || comparing}
+              title={comparing ? "先应用提案或保留原剪" : undefined}
               onClick={() => void exportCut.submit(timeline)}
             >
               {busy ? (
@@ -149,7 +151,13 @@ function CutEditor({
         </header>
         <DialogSession open={open}>
           <Suspense fallback={<span>正在打开剪辑台…</span>}>
-            <Workspace id={id} timeline={timeline} readOnly={readOnly} active={open} />
+            <Workspace
+              id={id}
+              timeline={timeline}
+              readOnly={readOnly}
+              active={open}
+              onComparingChange={setComparing}
+            />
           </Suspense>
         </DialogSession>
       </DialogContent>

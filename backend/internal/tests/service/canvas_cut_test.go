@@ -119,6 +119,7 @@ func TestCanvasCutExportIgnoresInactiveMissingMedia(t *testing.T) {
 
 type cutMediaStore struct {
 	audio string
+	video bool
 	probe string
 	row   *model.Asset
 	ref   model.StudioRenderResult
@@ -129,6 +130,9 @@ type cutMediaStore struct {
 func (s *cutMediaStore) Get(_ context.Context, user, id uint64) (*model.Asset, error) {
 	if user != 1 || id != 42 {
 		return nil, provider.ErrAssetNotFound
+	}
+	if s.video {
+		return &model.Asset{ID: id, UserID: user, Kind: "video", DurationMs: 1000}, nil
 	}
 	return &model.Asset{ID: id, UserID: user, Kind: "audio", DurationMs: 1000}, nil
 }
@@ -161,6 +165,40 @@ func (s *cutMediaStore) SaveRender(_ context.Context, ref model.StudioRenderResu
 }
 func (s *cutMediaStore) ScheduleVariants(_ context.Context, asset *model.Asset) {
 	s.scheduled = append(s.scheduled, asset)
+}
+
+func TestCanvasCutExportReadsOriginalSound(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("需要 ffmpeg")
+	}
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("需要 ffprobe")
+	}
+	path := filepath.Join(t.TempDir(), "source.mp4")
+	cmd := exec.CommandContext(t.Context(), ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=red:size=160x90:duration=1", "-f", "lavfi", "-i", "sine=frequency=520:duration=1", "-c:a", "aac", "-c:v", "libx264", path)
+	if output, runErr := cmd.CombinedOutput(); runErr != nil {
+		t.Fatalf("生成原片: %v %s", runErr, output)
+	}
+	store := &cutMediaStore{audio: path, probe: ffprobe, video: true}
+	svc := service.NewCanvasCutService(cutCanvases{}, store, store, videoframe.New(videoframe.Options{}))
+	q := &cutQueue{}
+	tracks := json.RawMessage(`[{"id":"main","kind":"main","clips":[]},{"id":"voice","kind":"audio","role":"voice","clips":[{"id":"v","kind":"asset","media":"video","asset_id":42,"in_ms":200,"out_ms":900,"volume":100}]}]`)
+	req := model.CanvasCutExportReq{NodeID: "cut", Tracks: tracks, Ratio: "9:16"}
+	if _, err = svc.Submit(t.Context(), q, 2, 3, req); !errors.Is(err, errcode.ErrAssetNotFound) {
+		t.Errorf("原声素材归属错误: %v", err)
+	}
+	if _, err = svc.Submit(t.Context(), q, 1, 3, req); err != nil || !q.submitted {
+		t.Fatalf("视频原声入队失败: %v", err)
+	}
+	if _, err = svc.RenderCutExport(t.Context(), model.StudioRenderResult{UserID: 1}, q.ratio, q.tracks); err != nil {
+		t.Fatalf("视频原声合成失败: %v", err)
+	}
+	store.video = false
+	if _, err = svc.Submit(t.Context(), q, 1, 3, req); err == nil {
+		t.Error("素材类型不符应拒绝")
+	}
 }
 
 func TestCanvasCutExportRendersAudioOnly(t *testing.T) {

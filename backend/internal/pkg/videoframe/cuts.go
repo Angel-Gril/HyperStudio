@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 )
@@ -28,16 +29,66 @@ var ptsTime = regexp.MustCompile(`pts_time:([0-9]+(?:\.[0-9]+)?)`)
 // Cuts 用 ffmpeg 场景检测找出镜头切点（秒，升序），不含 0 秒起点。threshold 是场景切换分数（0 到 1），
 // 不大于 0 时用 DefaultCutThreshold。检测前先降采样至宽 320px，兼顾 4K H.265 速度与切点精度。
 func (e *Extractor) Cuts(ctx context.Context, src string, threshold float64) ([]float64, error) {
-	if threshold <= 0 || threshold >= 1 {
-		threshold = DefaultCutThreshold
-	}
-	filter := "scale=320:-2,select='gt(scene," + strconv.FormatFloat(threshold, 'f', 3, 64) + ")',showinfo"
-	_, stderr, err := e.runBoth(ctx, e.ffmpeg, "-hide_banner", "-protocol_whitelist", e.protocols,
-		"-i", src, "-an", "-vf", filter, "-f", "null", "-")
+	log, err := e.sceneLog(ctx, src, threshold, false)
 	if err != nil {
 		return nil, err
 	}
-	return parseCuts(string(stderr)), nil
+	return parseCuts(log), nil
+}
+
+// sceneLog 在同一次降采样和解码中按需检测黑场，避免对长参考片解码两遍。
+func (e *Extractor) sceneLog(ctx context.Context, src string, threshold float64, black bool) (string, error) {
+	if threshold <= 0 || threshold >= 1 {
+		threshold = DefaultCutThreshold
+	}
+	filter := "scale=320:-2,"
+	if black {
+		filter += "blackdetect=d=0:pic_th=0.92:pix_th=0.10,"
+	}
+	filter += "select='gt(scene," + strconv.FormatFloat(threshold, 'f', 3, 64) + ")',showinfo"
+	_, stderr, err := e.runBoth(ctx, e.ffmpeg, "-hide_banner", "-protocol_whitelist", e.protocols,
+		"-i", src, "-an", "-vf", filter, "-f", "null", "-")
+	if err != nil {
+		return "", err
+	}
+	return string(stderr), nil
+}
+
+var blackPeriod = regexp.MustCompile(`black_start:([0-9.]+)[[:space:]]+black_end:([0-9.]+)`)
+
+// ReferenceCuts 返回剪辑参考的候选切点及其中的过黑位置（毫秒）。首尾黑屏不作为内部过渡。
+func (e *Extractor) ReferenceCuts(ctx context.Context, src string, durationMS int64) (points, black []int64, err error) {
+	log, err := e.sceneLog(ctx, src, 0, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	points = make([]int64, 0)
+	black = make([]int64, 0)
+	// 1. 硬切按源时码升序排列，同一毫秒只保留一次。
+	hard := parseCuts(log)
+	// 2. 内部黑场只记一次中点，跳过进入和离开黑场产生的硬切。
+	for _, pair := range blackPeriod.FindAllStringSubmatch(log, -1) {
+		start, errStart := strconv.ParseFloat(pair[1], 64)
+		end, errEnd := strconv.ParseFloat(pair[2], 64)
+		if errStart != nil || errEnd != nil || start <= 0 || end <= start || int64(end*1000)+50 >= durationMS {
+			continue
+		}
+		for len(hard) > 0 && hard[0] < start {
+			points = append(points, int64(hard[0]*1000+0.5))
+			hard = hard[1:]
+		}
+		for len(hard) > 0 && hard[0] <= end {
+			hard = hard[1:]
+		}
+		mid := int64((start+end)*500 + 0.5)
+		points = append(points, mid)
+		black = append(black, mid)
+	}
+	for _, sec := range hard {
+		points = append(points, int64(sec*1000+0.5))
+	}
+	points = slices.DeleteFunc(points, func(ms int64) bool { return ms <= 0 || ms >= durationMS })
+	return slices.Compact(points), black, nil
 }
 
 // parseCuts 从 ffmpeg showinfo 的输出里取出帧时间，去掉 0 点并升序去重。

@@ -105,8 +105,8 @@ docker compose logs agent plugin-runner | grep '<编号>'
 | GET | `/api/v1/studio/productions/:id/archive` | 通过当前账号下载 ZIP 工程二进制 |
 | GET | `/api/v1/studio/capabilities` | 返回 astra、hyperframes、openmotion、firered、popost、zip、asr 和 tts 开关。不会返回第三方凭据 |
 | GET | `/api/v1/studio/shots?asset_ids=1,2` | 查询本人指定视频素材已生成的镜头语义索引（`{items:{asset_id:[...]}}`），最多 24 个素材 |
-| GET | `/api/v1/studio/shots/search?q=雪崩&limit=30` | 按中英文关键词在本人全库已索引镜头中检索匹配片段（`{items:[...]}`），`limit` 范围 1–60 |
-| POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered、index_shots（长视频自动拆镜打标）、synthesize（2–5 条参考片横向归纳方法论）。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
+| GET | `/api/v1/studio/shots/search?q=雪崩&limit=30` | 按中英文关键词检索本人的已索引镜头（`{items:[...]}`），`limit` 范围 1–60。可传 `asset_ids=1,2` 限定在最多 24 个素材内排序，未命中返回空列表 |
+| POST | `/api/v1/studio/jobs` | 提交 `action`，可选 plan、produce、speech、hyperframes、archive、openmotion、popost、firered、index_shots（长视频自动拆镜打标）、synthesize（2–5 条参考片横向归纳方法论）、inspect_reference（传 `reference_id` 本地检测 MP4 参考片切点，返回 `asset_id`、`duration_ms`、`cuts_ms` 及其中的过黑位置 `black_ms`，不建立索引）。202 返回 `job_id`，输入见 [StudioRequest](internal/model/studio.go) |
 | GET | `/api/v1/studio/jobs/:id` | 返回 pending、running、failed 或 succeeded。自动制作部分完成时 `result.warning` 提示待补环节，只有 `result.asset` 存在才表示已出片 |
 | GET / POST | `/api/v1/studio/drafts` | 列表返回 `items`，不含正文。创建传 `{title,data}`，其中 data 为不超过 2 MiB 的 JSON 对象 |
 | GET / PUT / DELETE | `/api/v1/studio/drafts/:id` | 更新使用 `{title,data,revision}`。删除携带 `?revision=`。版本冲突返回 409 |

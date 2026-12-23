@@ -77,6 +77,12 @@ function TaskDetail({ task, queue }: { task: Task; queue: QueueState }) {
   return (
     <div className="space-y-3 px-3 pt-1 pb-4">
       {task.message && <p className="break-all text-sm">{task.message}</p>}
+      {request.notes && (
+        <details className="text-sm">
+          <summary className="cursor-pointer">本次剪辑要求</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words">{request.notes}</p>
+        </details>
+      )}
       {task.feishu && <p className={caption}>飞书 · {task.sync || "等待同步"}</p>}
       {result?.warning && <Alert>{result.warning}</Alert>}
       {result?.report && (

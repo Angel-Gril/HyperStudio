@@ -1,5 +1,6 @@
 import type { AssetDto, BackendAssetDto } from "@/api/asset/type";
 import type { Plan, Project } from "@/pages/studio/project";
+import type { CutMethod } from "@/utils/canvas/cut-method";
 
 /** 画幅与图文、视频类型。 */
 export type Ratio = Project["ratio"] | "3:4";
@@ -16,6 +17,8 @@ export interface Page {
 }
 /** 收藏与模板保存的作者输入，素材只保存站内引用和预览信息。 */
 export interface Work {
+  /** 画布剪法的适用条件及可回看证据，旧版方法论只有正文。 */
+  cutMethod?: CutMethod;
   /** 作品标题。 */
   title: string;
   /** 原始链接。 */
@@ -89,6 +92,8 @@ export interface Job {
   voice?: string;
   /** 文案。 */
   topic?: string;
+  /** 下单时选定的剪法版本和使用条件，与本片选题独立。 */
+  notes?: string;
   /** 剪辑模式。 */
   mode?: "topic" | "reference";
 }

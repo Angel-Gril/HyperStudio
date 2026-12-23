@@ -15,6 +15,14 @@ func TestSystem_VersionHeaderMatchesConst(t *testing.T) {
 	}
 }
 
+func TestSystem_CutComparison(t *testing.T) {
+	for _, term := range []string{"剪法对照", "句后留白", "适用条件", "保留原剪", "应用 B", "原声上轨", "配音配画", "等长换画", "仅作参考", "素材缺口", "检测切点", "镜长中位数", "过黑", "字幕定位", "剪法库", "本批剪法", "playbook_revision", "reference_only"} {
+		if !strings.Contains(prompts.System("all"), term) {
+			t.Errorf("缺少剪辑对照说明 %q", term)
+		}
+	}
+}
+
 // Agent 要知道自己在哪个产品里、服务谁、有什么做不到：产品名、理念、用户、角色边界和暂未上线的能力都写在基础提示词里。
 func TestSystem_SelfAwareness(t *testing.T) {
 	all := prompts.System("all")

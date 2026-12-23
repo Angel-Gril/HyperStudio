@@ -1,11 +1,37 @@
 import type { AssetDto } from "@/api/asset/type";
-import { clipLength, MAX_IMAGE_MS, timelineEnd } from "@/components/timeline-editor/model";
+import {
+  clipLength,
+  mainTrack,
+  MAX_IMAGE_MS,
+  timelineEnd,
+} from "@/components/timeline-editor/model";
 import type { EditorClip, ClipMedia, EditorTimeline } from "@/components/timeline-editor/types";
 import type { CanvasNodeData } from "@/types";
 import { assetClip, thumbUrlOf } from "@/utils/drama/timeline";
 import { activeOutputIdOf, readOutputs } from "@/utils/canvas/outputs";
+import type { EndingDecision } from "./cut-ending";
+import type { PictureDecision } from "./cut-picture";
+
+/** 与后端的 drama 时间线导出边界一致。 */
+export const MAX_CUT_MS = 30 * 60 * 1000;
+export const MAX_TRACK_CLIPS = 200;
+export const MAX_CUT_CLIPS = 400;
+
+/** 同时校验目标轨和整个工程可新增的片段数。 */
+export function canAddClips(timeline: EditorTimeline, trackCount: number, additional: number) {
+  return (
+    trackCount + additional <= MAX_TRACK_CLIPS &&
+    timeline.tracks.reduce((count, t) => count + t.clips.length, 0) + additional <= MAX_CUT_CLIPS
+  );
+}
 
 type CutClipHost = {
+  /** 最近一次片尾取舍，和镜头一起保存、撤销。 */
+  endingDecision?: EndingDecision;
+  /** 声音取自原视频。音轨引用同一份素材，导出时读取其音频流。 */
+  sourceMedia?: "video";
+  /** 最近一次按原声配画时采用的依据。 */
+  pictureDecision?: PictureDecision;
   assetId?: string;
   src?: string;
   followNodeId?: string;
@@ -14,6 +40,30 @@ type CutClipHost = {
 };
 
 export const cutClipHost = (clip: EditorClip) => clip.host as CutClipHost | null;
+
+/** 位于实际换画处的主轨片段。同一来源只切开声音或字幕，不会给参考节奏增加切点。 */
+export function visualCuts(timeline: EditorTimeline) {
+  return mainTrack(timeline).clips.filter((clip, index, clips) => {
+    if (index === 0) return false;
+    const previous = clips[index - 1];
+    const before = cutClipHost(previous);
+    const after = cutClipHost(clip);
+    const same =
+      before?.followNodeId || after?.followNodeId
+        ? before?.followNodeId === after?.followNodeId
+        : before?.assetId && before.assetId === after?.assetId;
+    if (!same || previous.type !== clip.type) return true;
+    return clip.type !== "image" && previous.outMs !== clip.inMs;
+  });
+}
+
+/** 按升序的画面切点计算镜长中位数。末镜从最后一个切点开始，不参与统计。 */
+export function medianShotMs(cuts: readonly number[]) {
+  if (!cuts.length) return null;
+  const lengths = cuts.map((ms, i) => ms - (cuts[i - 1] ?? 0)).sort((a, b) => a - b);
+  const middle = Math.floor(lengths.length / 2);
+  return Math.round((lengths[middle] + lengths[Math.floor((lengths.length - 1) / 2)]) / 2);
+}
 
 /** 旧项目没有保存画幅。对导入文件中未知的值也按横屏预览与导出。 */
 export function cutRatio({ ratio }: EditorTimeline) {

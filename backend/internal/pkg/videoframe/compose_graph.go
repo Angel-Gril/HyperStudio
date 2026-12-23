@@ -156,7 +156,8 @@ func (g graphSpec) audioLines() []string {
 		return []string{fmt.Sprintf("[0:a]%s[aout]", pad)}
 	}
 	lines = append([]string{fmt.Sprintf("[0:a]%s[a0]", pad)}, lines...)
-	mix := fmt.Sprintf("[a0]%samix=inputs=%d:duration=longest:normalize=0,alimiter=limit=0.98[aout]", strings.Join(labels, ""), len(labels)+1)
+	// 混音给 AAC 留约 2 dB 峰值余量，关闭自动补增益，补偿限幅器的前瞻延时。
+	mix := fmt.Sprintf("[a0]%samix=inputs=%d:duration=longest:normalize=0,alimiter=limit=0.8:level=0:latency=1[aout]", strings.Join(labels, ""), len(labels)+1)
 	return append(lines, mix)
 }
 

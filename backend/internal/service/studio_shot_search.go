@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -21,6 +22,11 @@ const (
 // SearchShots 按关键词与中文语义片段在当前用户的全部已拆镜镜头库中检索最匹配的镜头。
 // 查询为空时按最近更新倒序返回，便于前端浏览全库镜头卡片。
 func (s *Studio) SearchShots(ctx context.Context, uid uint64, query string, limit int) ([]model.StudioAssetShotView, error) {
+	return s.SearchShotSelection(ctx, uid, query, limit, nil)
+}
+
+// SearchShotSelection 先限定本片可用素材再排序。nil 表示全库；显式空选区没有候选。
+func (s *Studio) SearchShotSelection(ctx context.Context, uid uint64, query string, limit int, assetIDs []uint64) ([]model.StudioAssetShotView, error) {
 	// 1. 校验剪辑工作室授权并规整返回上限。
 	if !s.allowed(uid) {
 		return nil, errcode.ErrForbidden
@@ -31,38 +37,62 @@ func (s *Studio) SearchShots(ctx context.Context, uid uint64, query string, limi
 	if limit > maxShotSearchLimit {
 		limit = maxShotSearchLimit
 	}
-	if s.shots == nil {
-		return []model.StudioAssetShotView{}, nil
-	}
-	// 2. 拉取本人已建索引的镜头全集（强制带 user_id）。
-	rows, err := s.shots.ListAllByUser(ctx, uid, shotSearchScanLimit)
-	if err != nil || len(rows) == 0 {
-		return []model.StudioAssetShotView{}, err
-	}
-	views := make([]model.StudioAssetShotView, 0, len(rows))
-	for _, row := range rows {
-		views = append(views, row.ToView())
+	// 2. 选区直接按素材编号读索引，不受全库扫描条数和排名影响。
+	views, err := s.shotsInScope(ctx, uid, assetIDs)
+	if err != nil {
+		return nil, err
 	}
 	tokens := shotSearchTokens(query)
 	if len(tokens) == 0 {
+		if strings.TrimSpace(query) != "" {
+			return []model.StudioAssetShotView{}, nil
+		}
 		return views[:min(len(views), limit)], nil
 	}
 	// 3. 按关键词命中分排序，仅保留有命中的镜头；无命中时返回空切片让调用方决定是否补镜。
 	return rankMatchedShots(views, tokens, limit), nil
 }
 
-// resolveLibraryAssets 在启用全库镜头检索时，按主题与剪辑要求自动召回最匹配的已索引视频素材并入素材池。
+func (s *Studio) shotsInScope(ctx context.Context, uid uint64, ids []uint64) ([]model.StudioAssetShotView, error) {
+	views := []model.StudioAssetShotView{}
+	if ids != nil {
+		grouped, err := s.ListShots(ctx, uid, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			key := strconv.FormatUint(id, 10)
+			views = append(views, grouped[key]...)
+			delete(grouped, key)
+		}
+		return views, nil
+	}
+	if s.shots == nil {
+		return views, nil
+	}
+	rows, err := s.shots.ListAllByUser(ctx, uid, shotSearchScanLimit)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		views = append(views, row.ToView())
+	}
+	return views, nil
+}
+
+// resolveLibraryAssets 素材召回只读本片主题。参考与剪法要求在规划阶段参与判断。
 func (s *Studio) resolveLibraryAssets(ctx context.Context, uid uint64, r model.StudioRequest) []uint64 {
-	if !r.UseLibrary || s.shots == nil {
+	if !r.UseLibrary || s.shots == nil || strings.TrimSpace(r.Topic) == "" || len(r.AssetIDs) >= studioplan.MaxAssets {
 		return r.AssetIDs
 	}
-	query := strings.TrimSpace(r.Topic + " " + r.Notes)
-	matched, err := s.SearchShots(ctx, uid, query, maxShotSearchLimit)
+	matched, err := s.SearchShots(ctx, uid, r.Topic, maxShotSearchLimit)
 	if err != nil || len(matched) == 0 {
-		matched, _ = s.SearchShots(ctx, uid, "", defaultShotSearchLimit)
+		return r.AssetIDs
 	}
 	out := append([]uint64{}, r.AssetIDs...)
 	seen := make(map[uint64]bool, len(out)+maxAutoLibraryAssetPick)
+	// 参考视频只有在被明确列入 AssetIDs 时才会用于制作。
+	seen[r.ReferenceID] = true
 	for _, id := range out {
 		seen[id] = true
 	}
@@ -152,7 +182,7 @@ func extractChunkTokens(chunk string, add func(string)) {
 	if len(runes) == 0 {
 		return
 	}
-	if len(runes) <= 6 {
+	if len(runes) <= 6 || !strings.ContainsFunc(chunk, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 		add(chunk)
 	}
 	var han []rune

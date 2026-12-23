@@ -132,6 +132,47 @@ func brightCount(t *testing.T, e *videoframe.Extractor, path string, sec, fromY,
 
 func near(a, b, tol int) bool { return a >= b-tol && a <= b+tol }
 
+// 只查 MP4 的 duration 会漏掉每个切点多出的 AAC 启动帧，需解码后按样本数核对。
+func TestComposeTimeline_ContinuousAudioAcrossCuts(t *testing.T) {
+	e := needFFmpeg(t)
+	dir := t.TempDir()
+	video := composeLong(t, dir, "red", "160x90", "2")
+	voice := toneFile(t, dir, "voice", "6")
+	var plan videoframe.ComposePlan
+	const shots, lengthMS = 8, 551
+	for range shots {
+		plan.Main = append(plan.Main, videoframe.ComposeClip{Path: video, InMS: 100, OutMS: 100 + lengthMS})
+	}
+	for _, mode := range []string{"original", "voice"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "voice" {
+				for i := range plan.Main {
+					plan.Main[i].Muted = true
+				}
+				plan.Audios = []videoframe.ComposeAudio{{Path: voice, OutMS: shots * lengthMS}}
+			}
+			dst := filepath.Join(dir, mode+".mp4")
+			if err := e.ComposeTimeline(t.Context(), plan, "16:9", dst); err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-i", dst, "-vn", "-f", "s16le", "-ac", "1", "-ar", "48000", "-").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 成片最后一包可留不足一个 AAC 帧的填充。中间各镜头不能各多一帧。
+			if actual, want := len(out)/2, 48*shots*lengthMS; !near(actual, want, 1024) {
+				t.Errorf("%d 个镜头应解码为 %d 个采样，实际 %d 个", shots, want, actual)
+			}
+			if _, _, duration := probeSize(t, dst); math.Abs(duration-float64(shots*lengthMS)/1000) > 1.0/30 {
+				t.Errorf("镜头取整误差累积，片长 %.3f 秒", duration)
+			}
+			if meanVolume(t, dst, 3.8, 4.2) < -45 {
+				t.Error("最后一镜应保留声音")
+			}
+		})
+	}
+}
+
 func TestComposeTimeline_NoAttachedBehavesLikeComposeClips(t *testing.T) {
 	e := needFFmpeg(t)
 	dir := t.TempDir()

@@ -48,9 +48,19 @@ export const listAssetShots = (assetIds: string[]) =>
         asset_ids: assetIds.join(","),
       })
     : Promise.resolve({ items: {} as Record<string, AssetShot[]> });
-/** 在当前用户的全库已索引镜头中按关键词检索最匹配的镜头片段。 */
-export const searchAssetShots = (q: string, limit = 30) =>
-  service.get<{ items: AssetShot[] }>("/studio/shots/search", { q, limit });
+/** 指定素材时只在本次选区内排序。省略选区的工作室仍可搜索全库。 */
+export const searchAssetShots = (q: string, limit = 30, assetIds?: readonly string[]) => {
+  if (assetIds?.length === 0) return Promise.resolve({ items: [] as AssetShot[] });
+  return service.get<{ items: AssetShot[] }>(
+    "/studio/shots/search",
+    {
+      q,
+      limit,
+      ...(assetIds ? { asset_ids: assetIds.join(",") } : {}),
+    },
+    assetIds ? { silent: true } : undefined,
+  );
+};
 /** 获取个人草稿摘要。 */
 export const listDrafts = () => service.get<{ items: Omit<Draft, "data">[] }>("/studio/drafts");
 /** 恢复工作室工程和未完成任务。 */
@@ -63,8 +73,12 @@ export const saveDraft = (data: Project, draft?: Draft) => {
     : service.post<Draft>("/studio/drafts", body);
 };
 /** 排队处理剪辑请求。 */
-export const submitJob = (input: Record<string, unknown>) =>
-  service.post<{ job_id: string }>("/studio/jobs", input);
+export const submitJob = (input: Record<string, unknown>, signal?: AbortSignal) =>
+  service.post<{ job_id: string }>(
+    "/studio/jobs",
+    input,
+    signal ? { signal, silent: true } : undefined,
+  );
 /** 获取后台进度。 */
 export const getJob = (id: string, signal: AbortSignal) =>
   service.get<{ status: string; result?: unknown; message?: string }>(

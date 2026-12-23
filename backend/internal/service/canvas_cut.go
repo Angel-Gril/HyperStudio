@@ -145,7 +145,7 @@ func (s *CanvasCutService) cutAssetMeta(ctx context.Context, userID uint64, trac
 		if err != nil {
 			return nil, err
 		}
-		assets[id] = drama.TimelineAsset{Media: asset.Kind, DurationMS: asset.DurationMs}
+		assets[id] = drama.TimelineAsset{Media: asset.Kind, DurationMS: asset.DurationMs, AllowVideoAudio: asset.Kind == drama.MediaVideo}
 	}
 	return assets, nil
 }
@@ -302,7 +302,11 @@ func fetchCutAttached(tracks *composeTracks, fetch func(uint64, string) error) e
 		}
 	}
 	for _, clip := range tracks.Audios {
-		if err := fetch(clip.AssetID, drama.MediaAudio); err != nil {
+		media := drama.MediaAudio
+		if clip.FromVideo {
+			media = drama.MediaVideo
+		}
+		if err := fetch(clip.AssetID, media); err != nil {
 			return err
 		}
 	}

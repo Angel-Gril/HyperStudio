@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,6 +115,11 @@ func (s *Studio) Check(uid uint64, r model.StudioRequest) (string, error) {
 		return s.checkPlan(r)
 	case "index_shots":
 		return checkIndexShots(r)
+	case "inspect_reference":
+		if r.ReferenceID == 0 {
+			return "", errcode.ErrInvalidParams.WithMsg("请选择一条参考视频")
+		}
+		return r.Action, nil
 	case "synthesize":
 		return s.checkSynthesize(r)
 	case "code_motion":
@@ -221,10 +225,14 @@ func (s *Studio) Execute(ctx context.Context, uid uint64, r model.StudioRequest)
 		return json.Marshal(v)
 	}
 	if r.Action == "plan" {
+		r.AssetIDs = s.resolveLibraryAssets(ctx, uid, r)
 		return s.plan(ctx, uid, r)
 	}
 	if r.Action == "index_shots" {
 		return s.indexShots(ctx, uid, r)
+	}
+	if r.Action == "inspect_reference" {
+		return s.inspectReference(ctx, uid, r.ReferenceID)
 	}
 	if r.Action == "synthesize" {
 		return s.synthesizeStyle(ctx, uid, r)
@@ -271,64 +279,46 @@ func (s *Studio) read(ctx context.Context, uid, id uint64, reference bool) (*mod
 	return a, b, nil
 }
 
-// inspect 复用临时文件提取缩略图和参考片切点，文件路径不交给模型。
-func (s *Studio) inspect(ctx context.Context, b []byte, reference bool, times []int64) ([]studioplan.Preview, []int64) {
+// assetPreviews 从本片可用素材中提取缩略图，文件路径不交给模型。
+func (s *Studio) assetPreviews(ctx context.Context, b []byte, times []int64) []studioplan.Preview {
 	if s.frames == nil {
-		return nil, nil
+		return nil
 	}
-	f, err := os.CreateTemp("", "studio-*")
+	path, cleanup, err := writeStudioTemp(b)
 	if err != nil {
-		return nil, nil
+		return nil
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	_, err = f.Write(b)
-	if e := f.Close(); err != nil || e != nil {
-		return nil, nil
-	}
-	if reference && len(times) == 0 {
-		// 直传素材可能未登记时长，使用本地探测结果补齐。
-		if duration, e := s.frames.Duration(ctx, f.Name()); e == nil {
-			times = studioplan.ReferencePreviewTimes(int64(duration * 1000))
-		}
-	}
+	defer cleanup()
+	return s.previewFrames(ctx, path, times)
+}
+
+func (s *Studio) previewFrames(ctx context.Context, path string, times []int64) []studioplan.Preview {
 	var frames []studioplan.Preview
 	for _, ms := range times {
-		frame, e := s.frames.Frame(ctx, f.Name(), float64(ms)/1000, videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: 480})
+		frame, e := s.frames.Frame(ctx, path, float64(ms)/1000, videoframe.FrameOpts{Format: videoframe.JPEG, MaxEdge: 480})
 		if e == nil && len(frame) > 0 && len(frame) <= 256<<10 {
 			frames = append(frames, studioplan.Preview{AtMS: ms, JPEG: frame})
 		}
 	}
-	if !reference {
-		return frames, nil
-	}
-	seconds, err := s.frames.Cuts(ctx, f.Name(), 0)
-	if err != nil {
-		// 长片切点检测超时仍保留已经取得的参考画面。
-		return frames, nil
-	}
-	var cuts []int64
-	for _, v := range seconds[:min(len(seconds), 1000)] {
-		cuts = append(cuts, int64(v*1000))
-	}
-	return frames, cuts
+	return frames
 }
 
 // plan 只把用于选片的帧和用户授权的参考片交给导演。
 func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (json.RawMessage, error) {
 	in := studioplan.Input{AutoCut: r.Action == "produce", Mode: r.Mode, Topic: r.Topic, DurationMS: r.DurationMS, Ratio: r.Ratio, Notes: r.Notes}
-	for _, id := range s.resolveLibraryAssets(ctx, uid, r) {
+	for _, id := range r.AssetIDs {
 		a, b, err := s.read(ctx, uid, id, false)
 		if err != nil {
 			return nil, err
 		}
 		item := studioplan.Asset{ID: id, Name: a.FileName, DurationMS: a.DurationMs, Kind: a.Kind}
 		if a.Kind == "image" {
-			frames, _ := s.inspect(ctx, b, false, []int64{0})
+			frames := s.assetPreviews(ctx, b, []int64{0})
 			if len(frames) > 0 {
 				item.FrameJPEG = frames[0].JPEG
 			}
 		} else {
-			item.Frames, _ = s.inspect(ctx, b, false, studioplan.PreviewTimes(a.DurationMs))
+			item.Frames = s.assetPreviews(ctx, b, studioplan.PreviewTimes(a.DurationMs))
 		}
 		in.Assets = append(in.Assets, item)
 	}
@@ -340,8 +330,9 @@ func (s *Studio) plan(ctx context.Context, uid uint64, r model.StudioRequest) (j
 			return nil, err
 		}
 		in.Reference = b
-		in.ReferenceFrames, in.CutsMS = s.inspect(ctx, b, true, studioplan.ReferencePreviewTimes(a.DurationMs))
-		in.PausesMS, in.Transcript = s.enrichReferenceAudio(ctx, b)
+		sample := s.sampleReference(ctx, a, b)
+		in.ReferenceFrames, in.CutsMS = sample.Frames, sample.CutsMS
+		in.PausesMS, in.Transcript = sample.PausesMS, sample.Transcript
 	}
 	plan, err := s.director.Plan(ctx, in)
 	switch {

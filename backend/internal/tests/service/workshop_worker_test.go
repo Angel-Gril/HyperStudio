@@ -77,7 +77,7 @@ func TestWorkshopSync(t *testing.T) {
 func TestWorkshopScheduleBounds(t *testing.T) {
 	s := service.NewStudio(service.StudioConfig{Users: "1", URL: "http://engine", Token: "demo"}, nil, mockDirector{}, nil)
 	w := service.NewWorkshops(s, nil, nil, service.FeishuConfig{})
-	req := model.WorkRequest{Name: "测试", Action: "plan", Mode: "topic", Topic: "测试", DurationMS: 9000, Ratio: "9:16"}
+	req := model.WorkRequest{Name: "测试", Action: "plan", Mode: "topic", Topic: "测试", Notes: "动作过渡 · v3\n等动作开始再切近景", DurationMS: 9000, Ratio: "9:16"}
 	b := model.WorkBatch{Items: []model.WorkRequest{req}, Runs: 3, Daily: true, At: time.Now().Add(time.Hour), Budget: 2}
 	if _, err := w.Schedule(1, b); err == nil {
 		t.Fatal("不应允许预算不足的批次")
@@ -86,6 +86,13 @@ func TestWorkshopScheduleBounds(t *testing.T) {
 	rows, err := w.Schedule(1, b)
 	if err != nil || len(rows) != 3 || rows[2].At.Sub(rows[0].At) != 48*time.Hour || !json.Valid(rows[2].Request) {
 		t.Fatal(err)
+	}
+	b.Items[0].Notes = "新版"
+	for _, row := range rows {
+		var snapshot model.WorkRequest
+		if json.Unmarshal(row.Request, &snapshot) != nil || snapshot.Notes != req.Notes || snapshot.Topic != req.Topic {
+			t.Fatal("排期后的剪法与本片主题必须独立固定")
+		}
 	}
 	b.Feishu = true
 	if _, err = w.Schedule(1, b); err == nil {

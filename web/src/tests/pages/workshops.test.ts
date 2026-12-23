@@ -123,6 +123,36 @@ describe("工作室入口与共享素材", () => {
   });
 });
 describe("生产排程", () => {
+  test("同一版剪法按任务写进规划要求，正文、时长和制作素材各自独立", () => {
+    const method = {
+      id: "7",
+      title: "先看清动作",
+      revision: 3,
+      kind: "playbook" as const,
+      data: { ...base, body: "主体足够清楚时才切近景" },
+    };
+    const first = makeJob(w, "plan", method);
+    const second = makeJob(
+      { ...base, title: "新片", body: "飞鱼", seconds: 50, assets: [photo] },
+      "produce",
+      method,
+    );
+    const jobs = batch([first, second], { when: "now", budget: 2, runs: 1, feishu: false });
+    method.data.body = "另一个版本";
+    expect(jobs.items[0].notes).toContain("先看清动作 · v3");
+    expect(jobs.items[0].notes).toContain("主体足够清楚时才切近景");
+    expect(jobs.items[1].notes).toBe(jobs.items[0].notes);
+    expect(toRequest(jobs.items[1])).toMatchObject({
+      topic: "飞鱼",
+      duration_ms: 50000,
+      asset_ids: [8],
+      notes: jobs.items[1].notes,
+    });
+    expect(fromRequest(toRequest(first))).toEqual(first);
+    expect(makeJob(w, "remix", method)).not.toHaveProperty("notes");
+    expect(makeJob(w, "carousel", method)).not.toHaveProperty("notes");
+    expect(makeJob(w, "plan")).not.toHaveProperty("notes");
+  });
   const plan = makeJob(w, "plan");
   const video = makeJob({ ...w, voice: "nova" }, "produce");
   const remix = makeJob(w, "remix");

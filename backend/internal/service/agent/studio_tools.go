@@ -23,14 +23,17 @@ type AgentStudioService interface {
 	Allowed(uid uint64) bool
 	ListPlaybooks(ctx context.Context, uid uint64) ([]model.LibraryView, error)
 	SavePlaybook(ctx context.Context, uid uint64, title, body, ratio string, seconds int) (model.LibraryView, error)
-	SearchShots(ctx context.Context, uid uint64, query string, limit int) ([]model.StudioAssetShotView, error)
-	ListShots(ctx context.Context, uid uint64, assetIDs []uint64) (map[string][]model.StudioAssetShotView, error)
+	SearchShotSelection(ctx context.Context, uid uint64, query string, limit int, assetIDs []uint64) ([]model.StudioAssetShotView, error)
 	SubmitJob(ctx context.Context, uid uint64, r model.StudioRequest) (string, error)
 	JobStatus(ctx context.Context, uid uint64, jobID string) (*model.StudioStatus, error)
 }
 
 // studioPlaybookData 对应 studio_library.data 中方法论条目的结构。
 type studioPlaybookData struct {
+	CutMethod struct {
+		Version  int               `json:"version"`
+		Examples []json.RawMessage `json:"examples"`
+	} `json:"cutMethod"`
 	Body    string   `json:"body"`
 	Tags    []string `json:"tags"`
 	Ratio   string   `json:"ratio"`
@@ -38,12 +41,14 @@ type studioPlaybookData struct {
 }
 
 type studioPlaybookBrief struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Body    string   `json:"body"`
-	Ratio   string   `json:"ratio,omitempty"`
-	Seconds int      `json:"seconds,omitempty"`
-	Tags    []string `json:"tags,omitempty"`
+	Revision     uint64   `json:"revision"`
+	ExampleCount int      `json:"example_count,omitempty"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Body         string   `json:"body"`
+	Ratio        string   `json:"ratio,omitempty"`
+	Seconds      int      `json:"seconds,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
 }
 
 func (b *AgentBridge) requireStudio(uid uint64) (AgentStudioService, error) {
@@ -104,13 +109,20 @@ func parsePlaybookBrief(e model.LibraryView) (studioPlaybookBrief, bool) {
 	if e.Kind != "playbook" && !slices.Contains(d.Tags, "方法论") {
 		return studioPlaybookBrief{}, false
 	}
+	// 小镜只读取适用条件与版本，参考视频及其绝对时码留在画布供回看。
+	count := 0
+	if d.CutMethod.Version == 1 {
+		count = len(d.CutMethod.Examples)
+	}
 	return studioPlaybookBrief{
-		ID:      strconv.FormatUint(e.ID, 10),
-		Title:   e.Title,
-		Body:    d.Body,
-		Ratio:   d.Ratio,
-		Seconds: d.Seconds,
-		Tags:    d.Tags,
+		Revision:     e.Revision,
+		ExampleCount: count,
+		ID:           strconv.FormatUint(e.ID, 10),
+		Title:        e.Title,
+		Body:         d.Body,
+		Ratio:        d.Ratio,
+		Seconds:      d.Seconds,
+		Tags:         d.Tags,
 	}, true
 }
 
@@ -160,46 +172,17 @@ func (b *AgentBridge) toolStudioSearchShots(ctx context.Context, tc *toolCall) (
 		return nil, err
 	}
 	q := strings.TrimSpace(args.Q)
-	var shots []model.StudioAssetShotView
-	if len(ids) > 0 && q == "" {
-		grouped, listErr := st.ListShots(ctx, tc.run.UserID, ids)
-		if listErr != nil {
-			return nil, fail("读取素材镜头索引失败：%v", listErr)
-		}
-		for _, id := range ids {
-			shots = append(shots, grouped[strconv.FormatUint(id, 10)]...)
-		}
-		if len(shots) > limit {
-			shots = shots[:limit]
-		}
-	} else {
-		found, searchErr := st.SearchShots(ctx, tc.run.UserID, q, limit)
-		if searchErr != nil {
-			return nil, fail("检索全库镜头失败：%v", searchErr)
-		}
-		shots = filterShotsByAssets(found, ids)
+	if args.AssetIDs != nil && len(ids) == 0 {
+		return nil, fail("请指定有效的素材编号")
+	}
+	shots, err := st.SearchShotSelection(ctx, tc.run.UserID, q, limit, ids)
+	if err != nil {
+		return nil, fail("检索素材镜头失败：%v", err)
 	}
 	payload := map[string]any{"count": len(shots), "shots": shots}
 	raw, _ := json.Marshal(payload)
 	summary := fmt.Sprintf("检索到 %d 条已拆镜镜头", len(shots))
 	return &toolOut{data: payload, content: string(raw), summary: summary}, nil
-}
-
-func filterShotsByAssets(shots []model.StudioAssetShotView, ids []uint64) []model.StudioAssetShotView {
-	if len(ids) == 0 {
-		return shots
-	}
-	allow := make(map[uint64]bool, len(ids))
-	for _, id := range ids {
-		allow[id] = true
-	}
-	out := make([]model.StudioAssetShotView, 0, len(shots))
-	for _, s := range shots {
-		if allow[s.AssetID] {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 func (b *AgentBridge) toolStudioIndexShots(ctx context.Context, tc *toolCall) (*toolOut, error) {
@@ -208,8 +191,9 @@ func (b *AgentBridge) toolStudioIndexShots(ctx context.Context, tc *toolCall) (*
 		return nil, err
 	}
 	var args struct {
-		AssetID     json.RawMessage `json:"asset_id"`
-		WaitSeconds int             `json:"wait_seconds"`
+		AssetID       json.RawMessage `json:"asset_id"`
+		ReferenceOnly bool            `json:"reference_only"`
+		WaitSeconds   int             `json:"wait_seconds"`
 	}
 	if err := json.Unmarshal(tc.args, &args); err != nil {
 		return nil, fail("参数格式错误")
@@ -218,14 +202,18 @@ func (b *AgentBridge) toolStudioIndexShots(ctx context.Context, tc *toolCall) (*
 	if err != nil || assetID == 0 {
 		return nil, fail("asset_id 必须是正整数视频素材编号")
 	}
+	action, label := "index_shots", "拆镜打标"
+	if args.ReferenceOnly {
+		action, label = "inspect_reference", "参考切点检测"
+	}
 	jobID, err := st.SubmitJob(ctx, tc.run.UserID, model.StudioRequest{
-		Action:      "index_shots",
+		Action:      action,
 		ReferenceID: assetID,
 	})
 	if err != nil {
-		return nil, fail("提交拆镜打标任务失败：%v", err)
+		return nil, fail("提交%s任务失败：%v", label, err)
 	}
-	return b.studioJobOut(ctx, st, tc.run.UserID, jobID, clampStudioWait(args.WaitSeconds), "", "已提交拆镜打标任务")
+	return b.studioJobOut(ctx, st, tc.run.UserID, jobID, clampStudioWait(args.WaitSeconds), "", "已提交"+label+"任务")
 }
 
 func (b *AgentBridge) toolStudioSynthesizePlaybook(ctx context.Context, tc *toolCall) (*toolOut, error) {
@@ -263,19 +251,20 @@ func (b *AgentBridge) toolStudioProduce(ctx context.Context, tc *toolCall) (*too
 		return nil, err
 	}
 	var args struct {
-		Name            string            `json:"name"`
-		Topic           string            `json:"topic"`
-		Notes           string            `json:"notes"`
-		PlaybookID      json.RawMessage   `json:"playbook_id"`
-		Mode            string            `json:"mode"`
-		Ratio           string            `json:"ratio"`
-		DurationSeconds int               `json:"duration_seconds"`
-		AssetIDs        []json.RawMessage `json:"asset_ids"`
-		UseLibrary      *bool             `json:"use_library"`
-		ReferenceID     json.RawMessage   `json:"reference_id"`
-		Voice           *string           `json:"voice"`
-		Mute            bool              `json:"mute"`
-		WaitSeconds     int               `json:"wait_seconds"`
+		Name             string            `json:"name"`
+		Topic            string            `json:"topic"`
+		Notes            string            `json:"notes"`
+		PlaybookID       json.RawMessage   `json:"playbook_id"`
+		PlaybookRevision uint64            `json:"playbook_revision"`
+		Mode             string            `json:"mode"`
+		Ratio            string            `json:"ratio"`
+		DurationSeconds  int               `json:"duration_seconds"`
+		AssetIDs         []json.RawMessage `json:"asset_ids"`
+		UseLibrary       *bool             `json:"use_library"`
+		ReferenceID      json.RawMessage   `json:"reference_id"`
+		Voice            *string           `json:"voice"`
+		Mute             bool              `json:"mute"`
+		WaitSeconds      int               `json:"wait_seconds"`
 	}
 	if err := json.Unmarshal(tc.args, &args); err != nil {
 		return nil, fail("参数格式错误")
@@ -292,7 +281,7 @@ func (b *AgentBridge) toolStudioProduce(ctx context.Context, tc *toolCall) (*too
 	if err != nil {
 		return nil, fail("reference_id 格式错误")
 	}
-	notes, err := resolvePlaybookNotes(ctx, st, tc.run.UserID, args.PlaybookID, args.Notes)
+	notes, err := resolvePlaybookNotes(ctx, st, tc.run.UserID, args.PlaybookID, args.PlaybookRevision, args.Notes)
 	if err != nil {
 		return nil, err
 	}
@@ -304,9 +293,9 @@ func (b *AgentBridge) toolStudioProduce(ctx context.Context, tc *toolCall) (*too
 	return b.studioJobOut(ctx, st, tc.run.UserID, jobID, clampStudioWait(args.WaitSeconds), "", "已提交工作室自动剪辑任务")
 }
 
-func resolvePlaybookNotes(ctx context.Context, st AgentStudioService, uid uint64, rawID json.RawMessage, notes string) (string, error) {
+func resolvePlaybookNotes(ctx context.Context, st AgentStudioService, uid uint64, rawID json.RawMessage, revision uint64, notes string) (string, error) {
 	pid, err := parseStudioUintID(rawID)
-	if err != nil {
+	if err != nil || (pid == 0 && revision != 0) {
 		return "", fail("playbook_id 格式错误")
 	}
 	notes = strings.TrimSpace(notes)
@@ -321,7 +310,13 @@ func resolvePlaybookNotes(ctx context.Context, st AgentStudioService, uid uint64
 		if e.ID != pid {
 			continue
 		}
-		brief, _ := parsePlaybookBrief(e)
+		brief, ok := parsePlaybookBrief(e)
+		if !ok {
+			break
+		}
+		if revision > 0 && revision != brief.Revision {
+			return "", fail("剪法已更新至 v%d，请先重新读取剪法库", brief.Revision)
+		}
 		body := strings.TrimSpace(brief.Body)
 		if body == "" {
 			return notes, nil

@@ -1444,7 +1444,7 @@
 },
 {
   "name": "studio_list_playbooks",
-  "description": "读取当前账号在 AI 剪辑工作室中沉淀的全部全局剪辑方法论（Playbook），返回每份方法论的 id、标题、正文规则、推荐画幅和时长。接到仿剪辑、讲故事或自动剪片任务时应先调用本工具查看可复用的方法论。",
+  "description": "读取本人剪法库和工作室方法论，返回 id、revision、标题、正文、画幅和时长。有画布证据时返回 example_count。按新片条件选择适用的做法，原项目的时长只作参考。",
   "parameters": {
     "type": "object",
     "additionalProperties": false,
@@ -1453,7 +1453,7 @@
 },
 {
   "name": "studio_search_shots",
-  "description": "在当前账号全库已拆镜打标的视频镜头中按语义关键词检索最匹配的真实切点片段，或按 asset_ids 列出指定视频素材的全部已拆镜头。返回每个镜头的 asset_id、shot_index、in_ms、out_ms、景别、主体、情绪、一句话描述与标签。",
+  "description": "在本人已拆镜打标的视频中检索真实片段。提供 asset_ids 时先限定为本片可用素材，再按本片要表达的内容 q 排序。未提供范围时检索全库。返回每个镜头的 asset_id、shot_index、in_ms、out_ms、景别、主体、情绪、一句话描述与标签。",
   "parameters": {
     "type": "object",
     "additionalProperties": false,
@@ -1467,7 +1467,9 @@
         "items": {
           "type": "string"
         },
-        "description": "可选，限定检索或查看的视频素材编号列表（纯数字字符串）"
+        "minItems": 1,
+        "maxItems": 24,
+        "description": "可选，限定检索或查看的视频素材编号列表（纯数字字符串）。仅用于学习的参考片应排除。"
       },
       "limit": {
         "type": "integer",
@@ -1480,7 +1482,7 @@
 },
 {
   "name": "studio_index_shots",
-  "description": "对当前账号的一条 MP4 视频素材提交 AI 剪辑工作室「拆镜打标」后台任务（自动检测真实切点并调用视觉模型写入镜头语义索引）。4K 长视频通常需 1 至 3 分钟，提交后返回 job_id，用 studio_job_status 查询完成状态。",
+  "description": "对本人 MP4 提交工作室后台任务。仅学习参考片时传 reference_only=true，本地检测切点和过黑。制作素材可使用默认拆镜打标，按配置调用视觉模型并写入镜头索引。用 studio_job_status 查询任务。",
   "parameters": {
     "type": "object",
     "required": [
@@ -1491,6 +1493,10 @@
       "asset_id": {
         "type": "string",
         "description": "待拆镜的视频素材编号（纯数字字符串）"
+      },
+      "reference_only": {
+        "type": "boolean",
+        "description": "仅检测参考片画面切点，返回 cuts_ms 及其中的过黑位置 black_ms，不建立索引或调用外部模型"
       },
       "wait_seconds": {
         "type": "integer",
@@ -1503,7 +1509,7 @@
 },
 {
   "name": "studio_synthesize_playbook",
-  "description": "横向对比 2 至 5 条 MP4 参考视频的节奏、切点与叙事结构，提交「多片方法论归纳」后台任务。完成后可自动沉淀为全局剪辑方法论（Playbook），供后续自动剪辑一键挂载。",
+  "description": "横向对比 2 至 5 条 MP4 参考视频的节奏、切点与叙事结构，归纳适用条件、参考时码与例外。提交后台任务，可选择保存为剪辑方法论（Playbook）。",
   "parameters": {
     "type": "object",
     "required": [
@@ -1559,6 +1565,11 @@
         "type": "string",
         "description": "可选，来自 studio_list_playbooks 的方法论编号；传入后自动挂载其剪辑规则"
       },
+      "playbook_revision": {
+        "type":"integer",
+        "minimum": 1,
+        "description":"指定所选剪法的 revision，与 playbook_id 一起传入；版本变化时停止提交"
+      },
       "notes": {
         "type": "string",
         "description": "可选，补充剪辑节奏、风格或选片要求（与 playbook_id 共存时会追加在方法论之后）"
@@ -1573,7 +1584,7 @@
       },
       "use_library": {
         "type": "boolean",
-        "description": "是否自动从全库已拆镜镜头检索并召回匹配素材；未传 asset_ids 时默认为 true"
+        "description": "是否按本片 topic 从全库已拆镜镜头追加匹配素材。未传 asset_ids 时默认为 true。限于指定素材时传 false。"
       },
       "mode": {
         "type": "string",

@@ -357,11 +357,13 @@ export function SourceList({
         <option value="" disabled>
           导入灵感或模板
         </option>
-        {library.entries.map((e) => (
-          <option key={e.id} value={e.id}>
-            {e.kind === "template" ? "模板" : "灵感"} · {e.title}
-          </option>
-        ))}
+        {library.entries
+          .filter((e) => e.kind !== "playbook")
+          .map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.kind === "template" ? "模板" : "灵感"} · {e.title}
+            </option>
+          ))}
       </select>
       {selected?.kind === "template" && (
         <Button

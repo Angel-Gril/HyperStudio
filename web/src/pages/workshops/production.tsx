@@ -2,7 +2,7 @@ import { useState } from "react";
 import { CalendarClock, Plus, Play, Trash2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { enqueue } from "@/api/workshops";
-import type { Work } from "@/api/workshops/type";
+import type { Entry, Work } from "@/api/workshops/type";
 import { Segmented } from "@/components/home/segmented";
 import { Button } from "@/components/ui/button";
 import { confirm } from "@/components/admin-ui/confirm-dialog";
@@ -20,6 +20,7 @@ export default function Production() {
   const { work, setWork, update } = useWork();
   const [selected, set] = useState("");
   const [works, replace] = useState<Work[]>([]);
+  const [method, chooseMethod] = useState<Entry>();
   const [editing, edit] = useState(-1);
   const [options, configure] = useState<Schedule>({
     when: "now",
@@ -29,7 +30,11 @@ export default function Production() {
     feishu: false,
   });
   const patch = (next: Partial<Schedule>) => configure((prev) => ({ ...prev, ...next }));
-  const jobs = works.map((w) => makeJob(w, w.action));
+  const methods = library.entries.filter(
+    (item) => item.kind === "playbook" && item.data.body?.trim(),
+  );
+  const planning = works.filter((w) => w.action === "plan" || w.action === "produce").length;
+  const jobs = works.map((w) => makeJob(w, w.action, method));
   const count = works.length * (options.when === "daily" ? options.runs : 1);
   const cost = callCount(jobs, options.when === "daily" ? options.runs : 1);
   const issue = workIssue(work);
@@ -55,6 +60,7 @@ export default function Production() {
       set(tasks[0]?.id ?? "");
       toast.success("已提交 " + tasks.length + " 项生产任务");
       replace([]);
+      chooseMethod(undefined);
       edit(-1);
     });
   return (
@@ -131,6 +137,39 @@ export default function Production() {
                 </div>
               ))}
             </div>
+            {planning > 0 && methods.length > 0 && (
+              <>
+                <label className={label}>
+                  本批剪法 · {planning} 项 AI 拆解和自动出片
+                  <select
+                    aria-label="本批剪法"
+                    className={field}
+                    value={method?.id ?? ""}
+                    disabled={busy}
+                    onChange={(e) =>
+                      chooseMethod(methods.find((item) => item.id === e.target.value))
+                    }
+                  >
+                    <option value="">各自规划</option>
+                    {methods.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title} · v{item.revision}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {method && (
+                  <p
+                    className={cn(
+                      caption,
+                      "max-h-36 overflow-y-auto whitespace-pre-line break-words",
+                    )}
+                  >
+                    {method.data.body}
+                  </p>
+                )}
+              </>
+            )}
             <Segmented
               variant="chrome"
               label="执行方式"

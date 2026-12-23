@@ -284,6 +284,20 @@ func TestStudioSearchShotsAndUseLibrary(t *testing.T) {
 	if _, err = svc.SearchShots(t.Context(), 2, "雪崩", 10); !errors.Is(err, errcode.ErrForbidden) {
 		t.Fatalf("expected ErrForbidden, got %v", err)
 	}
+	// 同时给定查询和素材范围时，先限定本片，再按匹配度截取前 N 条。
+	scoped, err := svc.SearchShotSelection(t.Context(), 1, "雪山 雪崩 春湖", 1, []uint64{9})
+	if err != nil || len(scoped) != 1 || scoped[0].AssetID != 9 {
+		t.Errorf("选区内最匹配镜头丢失: %v %v", scoped, err)
+	}
+	for _, ids := range [][]uint64{{9}, {}, {77}} {
+		shots, queryErr := svc.SearchShotSelection(t.Context(), 1, "雪山", 5, ids)
+		if queryErr != nil || len(shots) != 0 {
+			t.Errorf("空选区或无匹配时发生越界: %v %v", shots, queryErr)
+		}
+	}
+	if _, err = svc.SearchShotSelection(t.Context(), 2, "春湖", 1, []uint64{9}); !errors.Is(err, errcode.ErrForbidden) {
+		t.Fatalf("选区查询绕过授权: %v", err)
+	}
 
 	// 不手动传 AssetIDs，开启 UseLibrary 时自动按主题从全库召回匹配素材及镜头目录。
 	_, err = svc.Execute(t.Context(), 1, model.StudioRequest{
@@ -294,5 +308,39 @@ func TestStudioSearchShotsAndUseLibrary(t *testing.T) {
 	}
 	if len(dir.lastInput.Assets) == 0 || dir.lastInput.Assets[0].ID != 3 || len(dir.lastInput.Assets[0].Shots) != 2 {
 		t.Fatalf("expected auto-retrieved asset 3 with 2 shots, got %+v", dir.lastInput.Assets)
+	}
+}
+
+func TestStudioLibraryRespectsTopicAndReference(t *testing.T) {
+	repo := &fakeShotRepo{rows: map[uint64][]model.StudioAssetShot{
+		3: {{UserID: 1, AssetID: 3, Subject: "飞鱼", OutMS: 2000}},
+		4: {{UserID: 1, AssetID: 4, Subject: "森林雪山", OutMS: 2000}},
+		6: {{UserID: 1, AssetID: 6, Subject: "飞鱼与巨藻", OutMS: 2000}},
+	}}
+	dir := &richDirector{}
+	svc := service.NewStudio(service.StudioConfig{Users: "1"}, studioAssets{owner: 1}, dir, nil).WithShots(repo)
+	r := model.StudioRequest{Action: "plan", Mode: "reference", ReferenceID: 6, Ratio: "16:9", DurationMS: 2000, UseLibrary: true, Topic: "飞鱼"}
+	for _, notes := range []string{"森林中切换景别", "雪山在配音之后出现"} {
+		r.Notes = notes
+		if _, err := svc.Execute(t.Context(), 1, r); err != nil {
+			t.Fatal(err)
+		}
+		if len(dir.lastInput.Assets) != 1 || dir.lastInput.Assets[0].ID != 3 || dir.lastInput.Notes != notes {
+			t.Errorf("参考影响了选材: %+v", dir.lastInput.Assets)
+		}
+	}
+	r.Topic = "灯塔"
+	if _, err := svc.Execute(t.Context(), 1, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.lastInput.Assets) != 0 {
+		t.Error("没有命中的选题不能回退到最近素材")
+	}
+	r.AssetIDs = []uint64{6}
+	if _, err := svc.Execute(t.Context(), 1, r); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.lastInput.Assets) != 1 || dir.lastInput.Assets[0].ID != 6 {
+		t.Error("同时指定为可用素材的参考片应当保留")
 	}
 }

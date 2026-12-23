@@ -47,6 +47,7 @@ function parseRatio(ratio: string): [number, number] {
  * 时间线受控：宿主传 timeline，改动通过 onChange 交回去，撤销和保存都归宿主；顶栏、导出等也由宿主放在编辑器外面。
  */
 export function TimelineEditor({
+  comparisonPanel,
   timeline,
   onChange,
   history,
@@ -176,7 +177,9 @@ export function TimelineEditor({
     commit(updateTrack(timeline, main.id, { muted: !main.muted }));
   };
 
-  const left = (
+  const left = comparisonPanel ? (
+    comparisonPanel(player.handle, activeId)
+  ) : (
     <section
       aria-label="素材与属性"
       data-tour="media"

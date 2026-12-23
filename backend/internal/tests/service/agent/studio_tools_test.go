@@ -3,7 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,17 +31,14 @@ func (f *fakeAgentStudio) SavePlaybook(_ context.Context, _ uint64, title, body,
 	return model.LibraryView{ID: 99, LibraryInput: model.LibraryInput{Kind: "playbook", Title: title}}, nil
 }
 
-func (f *fakeAgentStudio) SearchShots(context.Context, uint64, string, int) ([]model.StudioAssetShotView, error) {
-	return f.shots, nil
-}
-
-func (f *fakeAgentStudio) ListShots(_ context.Context, _ uint64, _ []uint64) (map[string][]model.StudioAssetShotView, error) {
-	out := map[string][]model.StudioAssetShotView{}
+func (f *fakeAgentStudio) SearchShotSelection(_ context.Context, _ uint64, query string, limit int, ids []uint64) ([]model.StudioAssetShotView, error) {
+	var out []model.StudioAssetShotView
 	for _, s := range f.shots {
-		k := strconv.FormatUint(s.AssetID, 10)
-		out[k] = append(out[k], s)
+		if (ids == nil || slices.Contains(ids, s.AssetID)) && strings.Contains(s.Subject, query) {
+			out = append(out, s)
+		}
 	}
-	return out, nil
+	return out[:min(len(out), limit)], nil
 }
 
 func (f *fakeAgentStudio) SubmitJob(_ context.Context, _ uint64, r model.StudioRequest) (string, error) {
@@ -74,9 +71,10 @@ func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
 			{
 				ID: 1,
 				LibraryInput: model.LibraryInput{
-					Kind:  "playbook",
-					Title: "地球脉动剪辑法",
-					Data:  json.RawMessage(`{"body":"宏观航拍开场→生态细节→情绪回归","ratio":"16:9","seconds":45,"tags":["方法论"]}`),
+					Kind:     "playbook",
+					Title:    "地球脉动剪辑法",
+					Revision: 3,
+					Data:     json.RawMessage(`{"body":"宏观航拍开场→生态细节→情绪回归","ratio":"16:9","seconds":45,"tags":["方法论"],"cutMethod":{"version":1,"examples":[{"kind":"picture","label":"仅供学习","startMs":2000,"cutMs":3820,"endMs":5000,"assetId":"1256"}]}}`),
 				},
 			},
 		},
@@ -105,7 +103,7 @@ func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
 
 	// 1. 读取方法论
 	resPB := b.tool(t, tok, "studio_list_playbooks", map[string]any{})
-	if resPB.IsError || !strings.Contains(resPB.Content, "地球脉动剪辑法") {
+	if resPB.IsError || !strings.Contains(resPB.Content, "地球脉动剪辑法") || !strings.Contains(resPB.Content, `"revision":3`) || !strings.Contains(resPB.Content, `"example_count":1`) || strings.Contains(resPB.Content, "1256") {
 		t.Fatalf("studio_list_playbooks 返回异常: %+v", resPB)
 	}
 
@@ -114,13 +112,23 @@ func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
 	if resSearch.IsError || !strings.Contains(resSearch.Content, "连绵雪山") {
 		t.Fatalf("studio_search_shots 返回异常: %+v", resSearch)
 	}
+	fake.shots = append(fake.shots, model.StudioAssetShotView{ID: 11, AssetID: 190, Subject: "山脚雪山", OutMS: 850})
+	limited := b.tool(t, tok, "studio_search_shots", map[string]any{"q": "雪山", "asset_ids": []string{"190"}, "limit": 1})
+	if limited.IsError || !strings.Contains(limited.Content, "山脚雪山") || strings.Contains(limited.Content, "连绵雪山") {
+		t.Fatalf("指定素材查询错误: %+v", limited)
+	}
 
 	// 3. 自动出片（传 playbook_id 自动挂载规则、未传 asset_ids 自动开 use_library）
+	stale := b.tool(t, tok, "studio_produce", map[string]any{"topic": "另一条新片", "playbook_id": "1", "playbook_revision": 2})
+	if !stale.IsError || len(fake.submitted) > 0 {
+		t.Fatal("要求旧版剪法时不能静默改用最新版")
+	}
 	resProd := b.tool(t, tok, "studio_produce", map[string]any{
-		"topic":            "从雪山到海岛",
-		"playbook_id":      "1",
-		"notes":            "节奏明快",
-		"duration_seconds": 45,
+		"topic":             "从雪山到海岛",
+		"playbook_id":       "1",
+		"playbook_revision": 3,
+		"notes":             "节奏明快",
+		"duration_seconds":  45,
 	})
 	if resProd.IsError || len(fake.submitted) != 1 {
 		t.Fatalf("studio_produce 失败: %+v submitted=%d", resProd, len(fake.submitted))
@@ -129,11 +137,16 @@ func TestStudioTools_FilterUnauthorizedAndExecuteClosedLoop(t *testing.T) {
 	if got.Action != "produce" || !got.UseLibrary || got.DurationMS != 45000 || got.Voice != "alloy" {
 		t.Fatalf("studio_produce 提交参数不符: %+v", got)
 	}
-	if !strings.Contains(got.Notes, "宏观航拍开场") || !strings.Contains(got.Notes, "节奏明快") {
+	if !strings.Contains(got.Notes, "宏观航拍开场") || !strings.Contains(got.Notes, "节奏明快") || strings.Contains(got.Notes, "仅供学习") || strings.Contains(got.Notes, "3820") {
 		t.Fatalf("playbook_id 未正确合并到 notes: %q", got.Notes)
 	}
 
 	// 4. 拆镜 & 归纳 & 查询状态自动保存方法论
+	ref := b.tool(t, tok, "studio_index_shots", map[string]any{"asset_id": "188", "reference_only": true})
+	refReq := fake.submitted[len(fake.submitted)-1]
+	if ref.IsError || refReq.Action != "inspect_reference" || refReq.ReferenceID != 188 || len(refReq.AssetIDs) > 0 {
+		t.Fatalf("参考片不应进入制作索引 %+v", refReq)
+	}
 	resIdx := b.tool(t, tok, "studio_index_shots", map[string]any{"asset_id": "189"})
 	if resIdx.IsError || fake.submitted[len(fake.submitted)-1].Action != "index_shots" {
 		t.Fatalf("studio_index_shots 失败: %+v", resIdx)
