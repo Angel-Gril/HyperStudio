@@ -110,12 +110,8 @@ func (a agentStudioAdapter) SavePlaybook(ctx context.Context, uid uint64, title,
 	return a.workshops.Save(ctx, uid, 0, model.LibraryInput{Kind: "playbook", Title: title, Data: raw})
 }
 
-func (a agentStudioAdapter) SearchShots(ctx context.Context, uid uint64, query string, limit int) ([]model.StudioAssetShotView, error) {
-	return a.studio.SearchShots(ctx, uid, query, limit)
-}
-
-func (a agentStudioAdapter) ListShots(ctx context.Context, uid uint64, assetIDs []uint64) (map[string][]model.StudioAssetShotView, error) {
-	return a.studio.ListShots(ctx, uid, assetIDs)
+func (a agentStudioAdapter) SearchShotSelection(ctx context.Context, uid uint64, query string, limit int, assetIDs []uint64) ([]model.StudioAssetShotView, error) {
+	return a.studio.SearchShotSelection(ctx, uid, query, limit, assetIDs)
 }
 
 func (a agentStudioAdapter) SubmitJob(ctx context.Context, uid uint64, r model.StudioRequest) (string, error) {

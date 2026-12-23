@@ -89,6 +89,45 @@ func (s *Studio) ListShots(ctx context.Context, uid uint64, assetIDs []uint64) (
 	return result, nil
 }
 
+// inspectReference 只量参考片的视觉切点。空镜头列表表示连续画面，不能用索引的均分段补点。
+func (s *Studio) inspectReference(ctx context.Context, uid, assetID uint64) (json.RawMessage, error) {
+	// 1. 只读取本人的参考片，测量过程不调用模型，也不写入制作素材索引。
+	asset, data, err := s.read(ctx, uid, assetID, true)
+	if err != nil {
+		return nil, err
+	}
+	if s.frames == nil {
+		return nil, errcode.ErrStudioUnavailable.WithMsg("未配置本地视频处理")
+	}
+	path, cleanup, err := writeStudioTemp(data)
+	if err != nil {
+		return nil, errcode.ErrStudioUnavailable
+	}
+	defer cleanup()
+	duration := s.resolveVideoDuration(ctx, asset.DurationMs, path)
+	if duration < drama.MinClipMS {
+		return nil, errcode.ErrAssetInvalid.WithMsg("请检查参考视频能否播放且时长至少 0.5 秒")
+	}
+
+	// 2. 同一毫秒只保留一次，越界时间和首尾不计作切点。分析不完整时交给剪辑者手标。
+	points, black, err := s.frames.ReferenceCuts(ctx, path, duration)
+	if err != nil {
+		if errors.Is(err, videoframe.ErrBusy) || errors.Is(err, videoframe.ErrTimeout) {
+			return nil, errcode.ErrStudioUnavailable.WithMsg("切点检测繁忙或超时，请稍后重试或缩短参考片")
+		}
+		return nil, errcode.ErrStudioUnavailable.WithMsg("无法检测画面切点，请检查 FFmpeg 和视频编码")
+	}
+	if len(points) > 1000 {
+		return nil, errcode.ErrAssetInvalid.WithMsg("参考片超过 1000 个候选切点，请按段分析")
+	}
+	return json.Marshal(map[string]any{
+		"asset_id":    strconv.FormatUint(assetID, 10),
+		"duration_ms": duration,
+		"cuts_ms":     points,
+		"black_ms":    black,
+	})
+}
+
 // indexShots 对单条视频素材自动拆镜、抽中点帧并调用视觉模型打标，结果写入 studio_asset_shots。
 func (s *Studio) indexShots(ctx context.Context, uid uint64, r model.StudioRequest) (json.RawMessage, error) {
 	// 1. 定位目标视频素材并校验用户归属与 MP4 格式。
@@ -387,17 +426,41 @@ func filterValidAssetShots(shots []studioplan.AssetShot, durationMS int64) []stu
 	return valid
 }
 
-// enrichReferenceAudio 从参考片本地提取音频停顿点，并在配置了 ASR 时转写带时间轴的逐字稿。
-func (s *Studio) enrichReferenceAudio(ctx context.Context, videoBytes []byte) (pausesMS []int64, transcript []studioplan.TranscriptSegment) {
-	if s.frames == nil || len(videoBytes) == 0 {
-		return nil, nil
+// sampleReference 单片规划和多片归纳使用同一组画面边界。未完成的检测不推断为一镜到底。
+func (s *Studio) sampleReference(ctx context.Context, asset *model.Asset, data []byte) studioplan.ReferenceSample {
+	sample := studioplan.ReferenceSample{Name: asset.FileName, DurationMS: asset.DurationMs}
+	if s.frames == nil {
+		return sample
 	}
-	tmpPath, cleanup, err := writeStudioTemp(videoBytes)
+	// 1. 复用同一份临时视频，补全缺失时长，并独立收集可用的画面与声音证据。
+	path, cleanup, err := writeStudioTemp(data)
 	if err != nil {
-		return nil, nil
+		return sample
 	}
 	defer cleanup()
+	sample.DurationMS = s.resolveVideoDuration(ctx, sample.DurationMS, path)
+	sample.Frames = s.previewFrames(ctx, path, studioplan.ReferencePreviewTimes(sample.DurationMS))
+	sample.PausesMS, sample.Transcript = s.enrichReferenceAudio(ctx, path)
+	if sample.DurationMS <= 0 {
+		return sample
+	}
+	// 2. 与画布中手动回看的检测保持同一口径，黑场过渡只计算一次。
+	cuts, black, err := s.frames.ReferenceCuts(ctx, path, sample.DurationMS)
+	if err != nil || len(cuts) > 1000 {
+		return sample
+	}
+	sample.CutsMS, sample.BlackMS = cuts, black
+	sample.ShotCount = len(cuts) + 1
+	sample.AvgShotMS = sample.DurationMS / int64(sample.ShotCount)
+	sample.OpeningShotMS = sample.DurationMS
+	if len(cuts) > 0 {
+		sample.OpeningShotMS = cuts[0]
+	}
+	return sample
+}
 
+// enrichReferenceAudio 从参考片本地提取音频停顿点，并在配置了 ASR 时转写带时间轴的逐字稿。
+func (s *Studio) enrichReferenceAudio(ctx context.Context, tmpPath string) (pausesMS []int64, transcript []studioplan.TranscriptSegment) {
 	if pauses, e := s.frames.AudioPauses(ctx, tmpPath); e == nil && len(pauses) > 0 {
 		pausesMS = pauses[:min(len(pauses), 1000)]
 	}
@@ -441,25 +504,7 @@ func (s *Studio) synthesizeStyle(ctx context.Context, uid uint64, r model.Studio
 		if err != nil {
 			return nil, err
 		}
-		frames, cuts := s.inspect(ctx, data, true, studioplan.ReferencePreviewTimes(a.DurationMs))
-		pauses, transcript := s.enrichReferenceAudio(ctx, data)
-		shotCount := len(cuts) + 1
-		avgShot := a.DurationMs / int64(max(1, shotCount))
-		opening := a.DurationMs
-		if len(cuts) > 0 {
-			opening = cuts[0]
-		}
-		refs = append(refs, studioplan.ReferenceSample{
-			Name:          a.FileName,
-			DurationMS:    a.DurationMs,
-			ShotCount:     shotCount,
-			AvgShotMS:     avgShot,
-			OpeningShotMS: opening,
-			CutsMS:        cuts,
-			PausesMS:      pauses,
-			Transcript:    transcript,
-			Frames:        frames,
-		})
+		refs = append(refs, s.sampleReference(ctx, a, data))
 	}
 	playbook, err := synth.SynthesizeStyle(ctx, strings.TrimSpace(r.Topic), refs)
 	switch {

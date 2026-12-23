@@ -62,8 +62,64 @@ func validCollaborationTimelineClip(clip collaborationObject) bool {
 
 // validCollaborationTimelineHost 允许导入后暂缺素材的片段继续保留原来的标题和时长。
 func validCollaborationTimelineHost(kind string, host collaborationObject) bool {
-	return kind != "text" && collaborationObjectFields(host, "assetId label", "", "", "durationMs") &&
-		(host["durationMs"] == nil || validCollaborationTimelineMillis(host["durationMs"]))
+	if kind == "text" || !collaborationObjectFields(host, "assetId label sourceMedia", "", "", "durationMs endingDecision pictureDecision") {
+		return false
+	}
+	if host["durationMs"] != nil && !validCollaborationTimelineMillis(host["durationMs"]) {
+		return false
+	}
+	if source, exists := host["sourceMedia"]; exists && (kind != "audio" || source != "video") {
+		return false
+	}
+	if raw, exists := host["pictureDecision"]; exists {
+		decision, _ := raw.(collaborationObject)
+		if (kind != "video" && kind != "image") || !validPictureDecision(decision) {
+			return false
+		}
+	}
+	if raw, exists := host["endingDecision"]; exists {
+		decision, _ := raw.(collaborationObject)
+		return (kind == "video" || kind == "image") && validEndingDecision(decision)
+	}
+	return true
+}
+
+// validPictureDecision 配画只记录本片与原声的相交区间。片段的源入出点仍由片段本身管理。
+func validPictureDecision(decision collaborationObject) bool {
+	if !collaborationObjectFields(decision, "reason reference condition", "", "", "startMs endMs voiceStartMs voiceEndMs") {
+		return false
+	}
+	for _, key := range []string{"startMs", "endMs", "voiceStartMs", "voiceEndMs"} {
+		if !validCollaborationTimelineMillis(decision[key]) {
+			return false
+		}
+	}
+	start, _ := decision["startMs"].(json.Number).Int64()
+	end, _ := decision["endMs"].(json.Number).Int64()
+	voiceStart, _ := decision["voiceStartMs"].(json.Number).Int64()
+	voiceEnd, _ := decision["voiceEndMs"].(json.Number).Int64()
+	_, ok := decision["reason"].(string)
+	return ok && max(start, voiceStart) < min(end, voiceEnd)
+}
+
+// validEndingDecision 只允许回看时码和文字依据，参考片不能借此携带新的素材地址。
+func validEndingDecision(decision collaborationObject) bool {
+	if !collaborationObjectFields(decision, "method reason reference condition", "", "", "beforeMs afterMs voiceEndMs") {
+		return false
+	}
+	if decision["method"] != "extend" && decision["method"] != "append" {
+		return false
+	}
+	if !validCollaborationTimelineMillis(decision["beforeMs"]) || !validCollaborationTimelineMillis(decision["afterMs"]) {
+		return false
+	}
+	if endpoint, ok := decision["voiceEndMs"]; ok && !validCollaborationTimelineMillis(endpoint) {
+		return false
+	}
+	before, _ := decision["beforeMs"].(json.Number).Int64()
+	after, _ := decision["afterMs"].(json.Number).Int64()
+	_, hasReason := decision["reason"].(string)
+	return hasReason && after > before
 }
 
 // validCollaborationTimelineMillis 校验前端能精确计算的非负整数毫秒值。
@@ -87,6 +143,9 @@ func visitCollaborationTimelineReferences(timeline collaborationObject, visit co
 			host, _ := clip["host"].(collaborationObject)
 			if _, hasAsset := host["assetId"]; hasAsset {
 				kind, _ := clip["type"].(string)
+				if kind == "audio" && host["sourceMedia"] == "video" {
+					kind = "video"
+				}
 				if err := visit(host, "src", kind); err != nil {
 					return err
 				}

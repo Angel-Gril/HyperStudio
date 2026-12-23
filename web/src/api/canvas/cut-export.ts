@@ -1,7 +1,7 @@
 import { toTrackBody } from "@/api/drama/timeline";
 import type { DramaClipHost } from "@/api/drama/type";
 import type { EditorTimeline } from "@/components/timeline-editor/types";
-import { cutRatio } from "@/utils/canvas/cut-timeline";
+import { cutClipHost, cutRatio } from "@/utils/canvas/cut-timeline";
 import service from "@/utils/requests/service";
 
 /** 复用多轨请求格式，只发送时间线字段与素材编号。 */
@@ -14,11 +14,11 @@ export function cutExportBody(nodeId: string, timeline: EditorTimeline) {
         ...track,
         clips: track.clips.map((clip) => {
           if (clip.type === "text") return clip;
-          const assetId = (clip.host as { assetId?: string } | null)?.assetId;
+          const data = cutClipHost(clip);
           const host: DramaClipHost = {
             kind: "asset",
-            assetId: assetId ?? "",
-            media: clip.type,
+            assetId: data?.assetId ?? "",
+            media: clip.type === "audio" && data?.sourceMedia === "video" ? "video" : clip.type,
             segmentId: "",
             taskId: "",
             pinned: false,

@@ -1,7 +1,10 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNodeConnections, useNodesData, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
+import { Columns2 } from "lucide-react";
 import { getAsset } from "@/api/asset";
+import { Button } from "@/components/ui/button";
+import { CutComparison } from "./cut-comparison";
 import {
   TimelineEditor,
   emptyHistory,
@@ -23,16 +26,25 @@ export default function CutWorkspace({
   timeline,
   readOnly,
   active,
+  onComparingChange,
 }: {
   id: string;
   timeline: EditorTimeline;
   readOnly: boolean;
   active: boolean;
+  /** 对照期间阻止误导出原稿。 */
+  onComparingChange?: (comparing: boolean) => void;
 }) {
   const links = useNodeConnections({ id, handleType: "target" });
   const sources = useNodesData<CanvasNode>(links.map((edge) => edge.source));
   const { updateNodeData } = useReactFlow<CanvasNode>();
   const [history, setHistory] = useState(emptyHistory<EditorTimeline>);
+  const [comparison, setComparison] = useState<{ preview: EditorTimeline | null } | null>(null);
+  const comparing = comparison !== null;
+  useLayoutEffect(() => {
+    onComparingChange?.(comparing);
+    return () => onComparingChange?.(false);
+  }, [comparing, onComparingChange]);
   const expectedTimeline = useRef(timeline);
   const editable = useRef(false);
   useLayoutEffect(() => {
@@ -44,6 +56,7 @@ export default function CutWorkspace({
         JSON.stringify(canonicalStructuredValue(timeline))
     ) {
       setHistory(emptyHistory);
+      setComparison(null);
     }
   }, [timeline]);
   useLayoutEffect(() => {
@@ -62,7 +75,7 @@ export default function CutWorkspace({
     [id, timeline, updateNodeData],
   );
   const ratio = cutRatio(timeline);
-  const host = useMemo<TimelineEditorHost>(() => {
+  const media = useMemo(() => {
     const media = new Map<string, CanvasMedia>();
     for (const { data } of sources) {
       const { kind, assetId, src, label } = data;
@@ -74,6 +87,9 @@ export default function CutWorkspace({
       )
         media.set(assetId, { kind: mediaKind, assetId, url: src, label });
     }
+    return media;
+  }, [sources]);
+  const host = useMemo<TimelineEditorHost>(() => {
     const used = new Set<string>();
     for (const track of timeline.tracks)
       for (const clip of track.clips) {
@@ -83,26 +99,39 @@ export default function CutWorkspace({
     const tab = canvasTab([...media.values()], used);
     return {
       toolbarExtra: (disabled) => (
-        <Select<NonNullable<EditorTimeline["ratio"]>>
-          value={ratio}
-          disabled={disabled}
-          onValueChange={(value) => {
-            if (value && value !== ratio) change({ ...timeline, ratio: value });
-          }}
-        >
-          <SelectTrigger
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
             size="sm"
-            aria-label={`剪辑画幅 ${ratio}`}
-            className="rounded-full px-2 text-xs tabular-nums"
+            className="rounded-full px-2 text-xs"
+            disabled={disabled}
+            onClick={() => setComparison({ preview: null })}
           >
-            {ratio}
-          </SelectTrigger>
-          <SelectContent className="tabular-nums">
-            <SelectItem value="16:9">16:9 横屏</SelectItem>
-            <SelectItem value="9:16">9:16 竖屏</SelectItem>
-            <SelectItem value="1:1">1:1 方形</SelectItem>
-          </SelectContent>
-        </Select>
+            <Columns2 />
+            剪法对照
+          </Button>
+          <Select<NonNullable<EditorTimeline["ratio"]>>
+            value={ratio}
+            disabled={disabled}
+            onValueChange={(value) => {
+              if (value && value !== ratio) change({ ...timeline, ratio: value });
+            }}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={`剪辑画幅 ${ratio}`}
+              className="rounded-full px-2 text-xs tabular-nums"
+            >
+              {ratio}
+            </SelectTrigger>
+            <SelectContent className="tabular-nums">
+              <SelectItem value="16:9">16:9 横屏</SelectItem>
+              <SelectItem value="9:16">9:16 竖屏</SelectItem>
+              <SelectItem value="1:1">1:1 方形</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       ),
       resolve: (clip) => {
         const host = clip.host as { followNodeId?: string } | null;
@@ -125,7 +154,7 @@ export default function CutWorkspace({
         }
       },
     };
-  }, [sources, timeline, change, ratio]);
+  }, [sources, media, timeline, change, ratio]);
   const moveHistory = (redo: boolean) => {
     if (!editable.current) return;
     const next = (redo ? redoHistory : undoHistory)(history, timeline);
@@ -139,8 +168,36 @@ export default function CutWorkspace({
     <>
       <div className="min-h-0 flex-1">
         <TimelineEditor
-          timeline={timeline}
-          readOnly={readOnly}
+          timeline={comparison?.preview ?? timeline}
+          readOnly={readOnly || comparing}
+          comparisonPanel={
+            comparison
+              ? (player, selectedId) => (
+                  <CutComparison
+                    nodeId={id}
+                    selectedId={selectedId}
+                    timeline={timeline}
+                    preview={comparison.preview}
+                    host={host}
+                    player={player}
+                    media={media}
+                    onPreview={(preview) => setComparison({ preview })}
+                    onClose={() => setComparison(null)}
+                    onApply={() => {
+                      if (
+                        !comparison.preview ||
+                        !editable.current ||
+                        expectedTimeline.current !== timeline
+                      )
+                        return;
+                      change(comparison.preview);
+                      setComparison(null);
+                    }}
+                    readOnly={readOnly || !active}
+                  />
+                )
+              : undefined
+          }
           ratio={ratio}
           layoutId="canvas-cut"
           host={host}

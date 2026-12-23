@@ -78,8 +78,8 @@ func (e *Extractor) ComposeTimeline(ctx context.Context, plan ComposePlan, ratio
 			_ = os.Remove(destination)
 		}
 	}()
-	base := filepath.Join(dir, "base.mp4")
-	target, baseSecs, err := e.composeBase(ctx, dir, plan.Main, ratio, plan.Spec, base)
+	base := filepath.Join(dir, "base.mov")
+	target, baseSecs, err := e.composeBase(ctx, dir, plan.Main, ratio, plan.Spec, base, intermediateAudio)
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,7 @@ func (e *Extractor) renderGraph(ctx context.Context, base string, g graphSpec, s
 	tail := []string{"-map", "[vout]", "-map", "[aout]",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(g.spec.CRF), "-pix_fmt", "yuv420p",
 		"-r", strconv.Itoa(g.spec.FPS),
-		"-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", secs(g.totalMS), "-movflags", "+faststart", "-y", destination}
+		"-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-t", secs(g.totalMS), "-movflags", "+faststart", "-y", destination}
 	var err error
 	for _, filter := range []struct {
 		option string
