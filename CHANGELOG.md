@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-24
+
+### 参考引导画布剪辑工作台、原声上轨与音画同步强化
+
+- 新增 **画布剪辑台「剪法对照」工作台**：支持 A/B 共用起播点试剪对照（应用 B 后支持一次撤销）、原声上轨（视频原声独立上配音轨）、配音配画与字幕定位、片尾留白自动换算、结构化剪法保存（`cutMethod` 证据样本）与剪法库按本片重算；自动化生产中心新增「本批剪法」批量挂载。
+- 新增 **参考片纯本地切点与黑场检测**（`inspect_reference`）：FFmpeg 单次降采样解码同时检测硬切与过黑（`ReferenceCuts`），不调外部视觉模型、不污染制作素材镜头索引；小镜提示词升级至版本 48，支持 `reference_only=true` 与 `playbook_revision` 乐观版本核对。
+- 优化 **多轨合成音画同步与素材检索边界**：中间拼接改用无损 `pcm_s16le` + `.mov` 显式时长与单次终极 192k AAC 编码及防削波限幅（`alimiter`），消除逐镜 AAC 帧舍入漂移；镜头检索新增 `SearchShotSelection`，支持按本片可用素材范围先行限定再排序，全库召回默认排除仅作参考的样片。
+
+### 安装与升级
+
+新站按[预构建安装指南](https://github.com/Angel-Gril/HyperStudio/blob/v0.14.0/docs/prebuilt.md)操作。使用 v0.13.0 发布版的站点请先备份 PostgreSQL、Agent SQLite 与 `.env`，保留原项目名和配置，下载并校验新版 `docker-compose.release.yml` 后执行以下命令：
+
+```sh
+docker compose -f docker-compose.release.yml pull
+docker compose -f docker-compose.release.yml up -d --no-build --wait
+```
+
 ## [0.13.0] - 2026-12-20
 
 ### 沙盒化自定义代码视频渲染与真实素材嵌入
