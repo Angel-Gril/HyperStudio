@@ -150,12 +150,12 @@ func overlapAt(clips []TimelineClip) int {
 }
 
 // accepts 各种轨道能放的片段：主轨和叠加轨放片段版本、视频、图片，音频轨放音频素材，字幕轨放文字。
-func accepts(trackKind string, c TimelineClip) bool {
+func accepts(trackKind string, c TimelineClip, asset TimelineAsset) bool {
 	switch trackKind {
 	case TrackMain, TrackOverlay:
 		return c.Kind == ClipSegment || (c.Kind == ClipAsset && (c.Media == MediaVideo || c.Media == MediaImage))
 	case TrackAudio:
-		return c.Kind == ClipAsset && c.Media == MediaAudio
+		return c.Kind == ClipAsset && (c.Media == MediaAudio || c.Media == MediaVideo && asset.AllowVideoAudio)
 	case TrackText:
 		return c.Kind == ClipText
 	}
@@ -171,7 +171,7 @@ func clipProblem(trackKind string, c TimelineClip, seen map[string]bool, segs ma
 		return "段 ID 重复"
 	case c.Kind != ClipSegment && c.Kind != ClipAsset && c.Kind != ClipText:
 		return "不支持的段类型"
-	case !accepts(trackKind, c):
+	case !accepts(trackKind, c, assets[c.AssetID]):
 		return "这条轨放不了这种片段"
 	}
 	if c.Kind == ClipText {

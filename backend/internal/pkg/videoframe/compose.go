@@ -40,6 +40,8 @@ type composeTarget struct{ width, height int }
 const (
 	defaultFPS = 30
 	defaultCRF = 20
+	// 中间文件用逐样本可拼接的 PCM。AAC 只在输出成片时编码一次。
+	intermediateAudio = "pcm_s16le"
 )
 
 // ComposeSpec 成片的输出规格；各字段为 0 表示用默认（短边跟随第一段视频、30 帧、crf 20）。
@@ -72,7 +74,7 @@ func (e *Extractor) Compose(ctx context.Context, sources []string, destination s
 	return e.ComposeClips(ctx, clips, "", destination)
 }
 
-// ComposeClips 逐段截取、统一为 ratio 比例（空串沿用第一段视频的比例）、30fps、H.264/AAC，再按顺序拼接。
+// ComposeClips 逐段截取、统一为 ratio 比例（空串沿用第一段视频的比例）和 30fps，按顺序拼接后输出 H.264/AAC。
 // 短边取第一段视频的短边（没有视频取 720）；比例不同的素材加黑边居中；无音轨或静音段补立体声静音。
 // 整个操作受 Options.Timeout 限制，失败清理半成片，所有路径清理中间文件。
 func (e *Extractor) ComposeClips(ctx context.Context, clips []ComposeClip, ratio, destination string) error {
@@ -99,13 +101,13 @@ func (e *Extractor) composeClipsSpec(ctx context.Context, clips []ComposeClip, r
 			_ = os.Remove(destination) // 不保留可能被误认为可播放成片的半成品。
 		}
 	}()
-	_, _, err = e.composeBase(ctx, dir, clips, ratio, spec, destination)
+	_, _, err = e.composeBase(ctx, dir, clips, ratio, spec, destination, "aac")
 	return err
 }
 
 // composeBase 把各段逐个转码成统一规格再拼接到 destination，返回统一后的画面尺寸和成片总秒数；
 // dir 放中间文件，由调用方清理。
-func (e *Extractor) composeBase(ctx context.Context, dir string, clips []ComposeClip, ratio string, spec ComposeSpec, destination string) (composeTarget, float64, error) {
+func (e *Extractor) composeBase(ctx context.Context, dir string, clips []ComposeClip, ratio string, spec ComposeSpec, destination, audioCodec string) (composeTarget, float64, error) {
 	infos, err := e.composeProbeAll(ctx, clips)
 	if err != nil {
 		return composeTarget{}, 0, err
@@ -115,20 +117,26 @@ func (e *Extractor) composeBase(ctx context.Context, dir string, clips []Compose
 	var playlist strings.Builder
 	var total float64
 	for i, clip := range clips {
-		name := fmt.Sprintf("part-%06d.mp4", i)
+		name := fmt.Sprintf("part-%06d.mov", i)
 		if err := e.composeTranscode(ctx, clip, infos[i], target, spec, filepath.Join(dir, name)); err != nil {
 			return composeTarget{}, 0, err
 		}
 		length, _ := clipLength(clip, infos[i]) // 探测阶段已校验过
 		total += length
-		fmt.Fprintf(&playlist, "file '%s'\n", name)
+		// 以剪辑点作下一镜的时间原点，避免每一镜向视频帧取整造成后续声画漂移。
+		fmt.Fprintf(&playlist, "file '%s'\nduration %.6f\n", name, length)
 	}
 	listPath := filepath.Join(dir, "concat.txt")
 	if err := os.WriteFile(listPath, []byte(playlist.String()), 0600); err != nil {
 		return composeTarget{}, 0, fmt.Errorf("写入合成清单失败：%w", err)
 	}
-	_, err = e.run(ctx, e.ffmpeg, "-nostdin", "-v", "error", "-f", "concat", "-safe", "1", "-i", listPath,
-		"-map", "0:v:0", "-map", "0:a:0", "-c", "copy", "-movflags", "+faststart", "-y", destination)
+	args := []string{"-nostdin", "-v", "error", "-f", "concat", "-safe", "1", "-i", listPath,
+		"-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", audioCodec, "-af", "asetpts=N/SR/TB"}
+	if audioCodec == "aac" {
+		args = append(args, "-b:a", "192k")
+	}
+	args = append(args, "-movflags", "+faststart", "-y", destination)
+	_, err = e.run(ctx, e.ffmpeg, args...)
 	return target, total, err
 }
 
@@ -284,7 +292,7 @@ func (e *Extractor) composeTranscode(ctx context.Context, clip ComposeClip, info
 	}
 	args = append(args, "-map", "0:v:0", "-map", audio, "-vf", filter,
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(spec.CRF), "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ar", "48000", "-ac", "2", "-af", strings.Join(audioChain, ","),
+		"-c:a", intermediateAudio, "-ar", "48000", "-ac", "2", "-af", strings.Join(audioChain, ","),
 		"-t", seconds, "-video_track_timescale", "90000", "-y", destination)
 	_, err = e.run(ctx, e.ffmpeg, args...)
 	return err

@@ -1,4 +1,4 @@
-import type { Action, Batch, Job, Work, Page } from "@/api/workshops/type";
+import type { Action, Batch, Entry, Job, Work, Page } from "@/api/workshops/type";
 import type { AssetDto } from "@/api/asset/type";
 import { blankProject, type Project } from "@/pages/studio/project";
 
@@ -89,7 +89,7 @@ export function toStudio(w: Work): Project {
   };
 }
 /** 请求仅包含当前模式实际用到的内容，切换方式时不携带无关参数。 */
-export function makeJob(w: Work, action: Action): Job {
+export function makeJob(w: Work, action: Action, method?: Entry): Job {
   const base = { action, name: w.title.trim() };
   if (action === "carousel")
     return {
@@ -112,6 +112,10 @@ export function makeJob(w: Work, action: Action): Job {
     ...media,
     mode: w.reference ? "reference" : "topic",
     topic: w.body.trim() || base.name,
+    ...(method?.kind === "playbook" &&
+      method.data.body.trim() && {
+        notes: method.title + " · v" + method.revision + "\n" + method.data.body.trim(),
+      }),
     durationMs: w.seconds * 1000,
     ratio: videoRatio(w),
     ...(action === "produce" && w.voice && { voice: w.voice }),
@@ -145,6 +149,8 @@ export function jobIssue(job: Job) {
   )
     return "时长需为 1–180 秒";
   if (!job.topic?.trim()) return "请输入主题或正文";
+  if (job.notes && Array.from(job.notes).length > 24000)
+    return "剪法名称、版本和正文合计最多 24000 字，请缩短后再试";
   return "";
 }
 /** 任务只提交 ID，在复刻或加入生产批次前用素材元数据检查限制。 */

@@ -16,10 +16,17 @@ test("灵感收藏、导入模板、复刻排队和提交定时生产经过实�
     pages: [{ title: "第一张", body: "文字" }],
   };
   const template = { id: "a", kind: "template", revision: 1, title: work.title, data: work };
+  const method = {
+    id: "b",
+    kind: "playbook",
+    revision: 2,
+    title: "句内换画",
+    data: { ...work, body: "说到动作再切近景" },
+  };
   const saved: Record<string, unknown>[] = [];
   const get = spyOn(service, "get").mockImplementation(async (url: string) =>
     url === "/studio/library"
-      ? { items: [template] }
+      ? { items: [template, method] }
       : url === "/studio/capabilities"
         ? { astra: true, popost: true, hyperframes: true }
         : { items: [], feishu: false, pexels: true },
@@ -96,6 +103,24 @@ test("灵感收藏、导入模板、复刻排队和提交定时生产经过实�
         budget: 0,
         at: new Date("2099-01-02T12:30").toISOString(),
       });
+      expect(c.container.querySelector('[aria-label="导入灵感或模板"]')?.textContent).not.toContain(
+        "句内换画",
+      );
+      const choose = async (label: string, value: string) =>
+        env.act(async () => {
+          const select = c.container.querySelector<HTMLSelectElement>(
+            'select[aria-label="' + label + '"]',
+          )!;
+          select.value = value;
+          select.dispatchEvent(new env.win.Event("change", { bubbles: true }));
+        });
+      await choose("生产方式", "plan");
+      await env.click(btn("加入批次"));
+      await choose("本批剪法", "b");
+      expect(c.container.textContent).toContain("说到动作再切近景");
+      expect(c.container.querySelector<HTMLInputElement>('[aria-label="项目名称"]')?.value).toBe(
+        "示范项目",
+      );
     } finally {
       await c.unmount();
     }

@@ -38,6 +38,7 @@ type composeOverlay struct {
 // composeAudio 冻结的一段音频；静音的轨和片段、音量为 0 的片段冻结时已剔除。
 type composeAudio struct {
 	AssetID   uint64 `json:"asset_id"`
+	FromVideo bool   `json:"from_video,omitempty"`
 	StartMS   int64  `json:"start_ms"`
 	InMS      int64  `json:"in_ms"`
 	OutMS     int64  `json:"out_ms"`
@@ -120,7 +121,10 @@ func freezeAudios(tr drama.Track) []composeAudio {
 		if c.Kind != drama.ClipAsset || c.AssetID == 0 || c.Muted || c.Volume == 0 {
 			continue
 		}
-		out = append(out, composeAudio{AssetID: c.AssetID, StartMS: c.StartMS, InMS: c.InMS, OutMS: c.OutMS, Volume: c.Volume, FadeInMS: c.FadeInMS, FadeOutMS: c.FadeOutMS})
+		out = append(out, composeAudio{
+			AssetID: c.AssetID, FromVideo: c.Media == drama.MediaVideo, StartMS: c.StartMS, InMS: c.InMS, OutMS: c.OutMS,
+			Volume: c.Volume, FadeInMS: c.FadeInMS, FadeOutMS: c.FadeOutMS,
+		})
 	}
 	return out
 }

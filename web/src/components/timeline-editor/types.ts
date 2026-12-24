@@ -283,6 +283,8 @@ export interface TimelinePanelProps {
 
 /** 编辑器外壳（素材面板 + 预览 + 属性 + 时间线）的属性 */
 export interface TimelineEditorProps {
+  /** 宿主对照模式复用同一播放头和时间线，面板占用素材栏。 */
+  comparisonPanel?: (player: PlayerHandle, selectedId: string | null) => ReactNode;
   /** 当前时间线（受控） */
   timeline: EditorTimeline;
   /** 时间线被改成了 next；宿主负责记撤销、保存，并把新值传回 timeline */

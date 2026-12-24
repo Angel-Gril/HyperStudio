@@ -17,6 +17,7 @@ import {
   type Draft,
 } from "@/api/studio";
 import { library as listWorkshopLibrary, storeEntry } from "@/api/workshops";
+import { playbookWork } from "@/api/workshops/convert";
 import type { Entry as LibraryEntry } from "@/api/workshops/type";
 import {
   applyResult,
@@ -201,19 +202,10 @@ export function useProject() {
       const cleanNotes = notes.trim();
       if (!cleanNotes) throw Error("请先总结或填写方法论内容再保存");
       const cleanTitle = (title.trim() || "未命名剪辑方法论").slice(0, 120);
-      const entry = await storeEntry("playbook", {
-        title: cleanTitle,
-        url: "",
-        body: cleanNotes,
-        tags: ["方法论"],
-        assets: [],
-        action: "plan",
-        pages: [],
-        accent: "#5573EF",
-        ratio: p.ratio,
-        seconds: p.seconds,
-        voice: "",
-      });
+      const entry = await storeEntry(
+        "playbook",
+        playbookWork(cleanTitle, cleanNotes, p.ratio, p.seconds),
+      );
       setPlaybooks((prev) => [entry, ...prev.filter((x) => x.id !== entry.id)]);
       toast.success("已存为全局方法论配方，所有项目均可一键挂载");
     });

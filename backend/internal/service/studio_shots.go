@@ -3,11 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"os"
 	"sort"
 	"strconv"
-	"strings"
 
 	"gorm.io/datatypes"
 
@@ -385,109 +382,4 @@ func filterValidAssetShots(shots []studioplan.AssetShot, durationMS int64) []stu
 		}
 	}
 	return valid
-}
-
-// enrichReferenceAudio 从参考片本地提取音频停顿点，并在配置了 ASR 时转写带时间轴的逐字稿。
-func (s *Studio) enrichReferenceAudio(ctx context.Context, videoBytes []byte) (pausesMS []int64, transcript []studioplan.TranscriptSegment) {
-	if s.frames == nil || len(videoBytes) == 0 {
-		return nil, nil
-	}
-	tmpPath, cleanup, err := writeStudioTemp(videoBytes)
-	if err != nil {
-		return nil, nil
-	}
-	defer cleanup()
-
-	if pauses, e := s.frames.AudioPauses(ctx, tmpPath); e == nil && len(pauses) > 0 {
-		pausesMS = pauses[:min(len(pauses), 1000)]
-	}
-	asr, ok := s.director.(studioTranscriber)
-	if !ok || !asr.ASREnabled() {
-		return pausesMS, nil
-	}
-	audioFile, err := os.CreateTemp("", "studio-asr-*.mp3")
-	if err != nil {
-		return pausesMS, nil
-	}
-	audioPath := audioFile.Name()
-	_ = audioFile.Close()
-	defer func() { _ = os.Remove(audioPath) }()
-
-	if err = s.frames.ExtractAudio(ctx, tmpPath, audioPath); err != nil {
-		return pausesMS, nil
-	}
-	audioBytes, err := os.ReadFile(audioPath) //nolint:gosec // audioPath 由 os.CreateTemp 在服务端临时目录生成，不含用户输入
-	if err != nil || len(audioBytes) == 0 {
-		return pausesMS, nil
-	}
-	if segs, e := asr.Transcribe(ctx, audioBytes); e == nil {
-		transcript = segs
-	}
-	return pausesMS, transcript
-}
-
-// synthesizeStyle 横向分析 2 至 5 条参考视频的切点、停顿、可选逐字稿与关键帧，归纳共通剪辑方法论。
-func (s *Studio) synthesizeStyle(ctx context.Context, uid uint64, r model.StudioRequest) (json.RawMessage, error) {
-	synth, ok := s.director.(studioStyleSynthesizer)
-	if !ok {
-		return nil, errcode.ErrStudioUnavailable.WithMsg("未配置 Astra 模型")
-	}
-	if len(r.AssetIDs) < 2 || len(r.AssetIDs) > 5 {
-		return nil, errcode.ErrInvalidParams.WithMsg("请选择 2 至 5 条 MP4 参考视频进行共通点归纳")
-	}
-	refs := make([]studioplan.ReferenceSample, 0, len(r.AssetIDs))
-	for _, id := range r.AssetIDs {
-		a, data, err := s.read(ctx, uid, id, true)
-		if err != nil {
-			return nil, err
-		}
-		frames, cuts := s.inspect(ctx, data, true, studioplan.ReferencePreviewTimes(a.DurationMs))
-		pauses, transcript := s.enrichReferenceAudio(ctx, data)
-		shotCount := len(cuts) + 1
-		avgShot := a.DurationMs / int64(max(1, shotCount))
-		opening := a.DurationMs
-		if len(cuts) > 0 {
-			opening = cuts[0]
-		}
-		refs = append(refs, studioplan.ReferenceSample{
-			Name:          a.FileName,
-			DurationMS:    a.DurationMs,
-			ShotCount:     shotCount,
-			AvgShotMS:     avgShot,
-			OpeningShotMS: opening,
-			CutsMS:        cuts,
-			PausesMS:      pauses,
-			Transcript:    transcript,
-			Frames:        frames,
-		})
-	}
-	playbook, err := synth.SynthesizeStyle(ctx, strings.TrimSpace(r.Topic), refs)
-	switch {
-	case errors.Is(err, studioplan.ErrInvalidInput):
-		return nil, errcode.ErrInvalidParams
-	case errors.Is(err, studioplan.ErrInvalidPlan):
-		return nil, errcode.ErrStudioUnavailable.WithMsg("风格归纳输出不完整，请稍后重试")
-	case err != nil:
-		return nil, errcode.ErrStudioUnavailable.WithMsg("风格归纳失败，请检查模型配置与额度")
-	}
-	return json.Marshal(playbook)
-}
-
-func writeStudioTemp(data []byte) (string, func(), error) {
-	f, err := os.CreateTemp("", "studio-vid-*")
-	if err != nil {
-		return "", nil, err
-	}
-	name := f.Name()
-	cleanup := func() { _ = os.Remove(name) }
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		cleanup()
-		return "", nil, err
-	}
-	if err = f.Close(); err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	return name, cleanup, nil
 }

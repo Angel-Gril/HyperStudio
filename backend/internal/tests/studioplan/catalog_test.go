@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -106,6 +108,78 @@ func TestSynthesizeStyle(t *testing.T) {
 	}
 	if _, err = c.SynthesizeStyle(t.Context(), "仅一条", refs[:1]); !errors.Is(err, studioplan.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for 1 ref, got %v", err)
+	}
+}
+
+func TestSynthesizeStylePreviewCoverage(t *testing.T) {
+	jpg := sampleJPEG(t)
+	var labels []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []struct{ Content []struct{ Type, Text string } }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Input) != 1 {
+			t.Errorf("参考片请求缺失: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		content := body.Input[0].Content
+		if len(content) == 0 || !strings.Contains(content[0].Text, "原句与画面") || !strings.Contains(content[0].Text, `"cuts_ms":[5000]`) {
+			t.Error("参考片的转写或切点丢失")
+		}
+		labels = nil
+		for i := 1; i < len(content); i += 2 {
+			if i+1 >= len(content) || content[i].Type != "input_text" || content[i+1].Type != "input_image" {
+				t.Error("时码与图片顺序不匹配")
+				break
+			}
+			labels = append(labels, content[i].Text)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"title\":\"观察\",\"editing_notes\":\"试剪\"}"}]}]}}`+"\n\n")
+	}))
+	defer srv.Close()
+	c := studioplan.New(studioplan.Config{APIKey: "k", BaseURL: srv.URL + "/v1"})
+	for _, tc := range []struct {
+		count     int
+		positions []int
+	}{
+		{2, []int{1, 2, 3, 4, 5, 6}}, {3, []int{1, 3, 4, 6}}, {4, []int{1, 4, 6}}, {5, []int{1, 6}},
+	} {
+		refs := make([]studioplan.ReferenceSample, tc.count)
+		var want []string
+		for i := range refs {
+			ref := &refs[i]
+			ref.Name = "样片"
+			ref.DurationMS = 7000
+			ref.CutsMS = []int64{5000}
+			ref.Transcript = []studioplan.TranscriptSegment{{StartMS: 200, EndMS: 600, Text: "原句与画面"}}
+			for n := 1; n <= 6; n++ {
+				ref.Frames = append(ref.Frames, studioplan.Preview{AtMS: int64(n * 1000), JPEG: jpg})
+			}
+			positions := tc.positions
+			if tc.count == 5 && i == 1 {
+				ref.Frames = nil
+				positions = nil
+			}
+			if tc.count == 5 && i == 2 {
+				ref.Frames = ref.Frames[2:3]
+				positions = []int{3}
+			}
+			if tc.count == 5 && i == 3 {
+				ref.Frames[0].JPEG = nil
+				positions = []int{2, 6}
+			}
+			for _, position := range positions {
+				want = append(want, "参考片#"+strconv.Itoa(i+1)+"（样片），at_ms="+strconv.Itoa(position*1000))
+			}
+		}
+		if _, err := c.SynthesizeStyle(t.Context(), "", refs); err != nil {
+			t.Fatal(err)
+		}
+		if len(labels) > 12 || !slices.Equal(labels, want) {
+			t.Errorf("%d 条参考的首尾覆盖错误：%v", tc.count, labels)
+		}
 	}
 }
 

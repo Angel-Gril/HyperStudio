@@ -42,6 +42,12 @@ func TestCanvasCollaborationCutTimeline(t *testing.T) {
 	if _, err := commit(owner, created.Revision, "forged-cut", setTimeline(spoofed)); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
 		t.Fatalf("剪辑不能指定自定义媒体地址: %v", err)
 	}
+	decision := `"endingDecision":{"method":"extend","beforeMs":1000,"afterMs":1500,"reason":"等动作结束","condition":"动作还在画内","reference":"参考一"},`
+	clip = strings.Replace(clip, `"host":{`, `"host":{`+decision, 1)
+	badDecision := strings.Replace(clip, `"reason":`, `"src":"/files/forged","reason":`, 1)
+	if _, err := commit(owner, created.Revision, "bad-decision", setTimeline(badDecision)); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
+		t.Fatalf("剪辑依据不能包含素材地址: %v", err)
+	}
 	updated, err := commit(owner, created.Revision, "edit-cut", setTimeline(clip))
 	if err != nil || len(updated.Changes) != 1 {
 		t.Fatalf("时间线应被保存: %+v, %v", updated, err)
@@ -49,6 +55,21 @@ func TestCanvasCollaborationCutTimeline(t *testing.T) {
 	replay, err := repo.Replay(ctx, editor, project.ID, project.CollaborationEpoch, created.Revision, 10)
 	if err != nil || len(replay.Events) != 1 || !strings.Contains(string(replay.Events[0].Changes[0].Fields["data.timeline"]), "/api/v1/canvas-media/") {
 		t.Fatalf("成员应收到包含授权媒体地址的时间线: %+v, %v", replay, err)
+	}
+	if !strings.Contains(string(replay.Events[0].Changes[0].Fields["data.timeline"]), "等动作结束") {
+		t.Fatal("协作回放丢失剪辑依据")
+	}
+	voice := strings.Replace(clip, `"type":"video"`, `"type":"audio"`, 1)
+	voice = strings.Replace(voice, decision, `"sourceMedia":"video",`, 1)
+	picture := strings.Replace(clip, decision, `"pictureDecision":{"reason":"先看环境","condition":"有连续原声","reference":"参考一","startMs":0,"endMs":1500,"voiceStartMs":0,"voiceEndMs":1500},`, 1)
+	change := setTimeline(picture)
+	change.Fields["data.timeline"] = json.RawMessage(strings.Replace(string(change.Fields["data.timeline"]), `"tracks":[`, `"tracks":[{"id":"voice","kind":"audio","role":"voice","name":"原声","muted":false,"hidden":false,"locked":false,"clips":[`+strings.Replace(voice, `"c1"`, `"v1"`, 1)+`]},`, 1))
+	if _, err = commit(owner, updated.Revision, "bad-source", setTimeline(strings.Replace(voice, `"sourceMedia":"video"`, `"sourceMedia":"image"`, 1))); !errors.Is(err, repository.ErrCanvasCollaborationInvalidBatch) {
+		t.Fatalf("应拒绝无效原声来源: %v", err)
+	}
+	updated, err = commit(owner, updated.Revision, "sound-picture", change)
+	if err != nil || !strings.Contains(string(updated.Changes[0].Fields["data.timeline"]), "先看环境") {
+		t.Fatalf("保存配画与原片声音失败: %v", err)
 	}
 	shorter := strings.Replace(clip, `"outMs":1500`, `"outMs":1200`, 1)
 	withRatio := func(ratio string) repository.CanvasCollaborationChange {

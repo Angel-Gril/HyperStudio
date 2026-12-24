@@ -1,5 +1,27 @@
-import type { Job, BackendJobDto, BackendTaskDto, Task } from "./type";
+import type { Job, BackendJobDto, BackendTaskDto, Task, Work } from "./type";
 import { mapAsset } from "@/api/asset";
+
+/** 画布和工作室共用个人方法论，参考证据不进入可用素材列表。 */
+export function playbookWork(
+  title: string,
+  body: string,
+  ratio: Work["ratio"],
+  seconds: number,
+): Work {
+  return {
+    title,
+    url: "",
+    body,
+    tags: ["方法论"],
+    assets: [],
+    action: "plan",
+    pages: [],
+    accent: "#5573EF",
+    ratio,
+    seconds,
+    voice: "",
+  };
+}
 
 /** 只传站内编号，原始网页地址和临时预览 URL 不随任务提交。 */
 export function toRequest(job: Job): BackendJobDto {

@@ -14,7 +14,7 @@ type CodeMediaSlot struct {
 
 // StudioRequest 只允许引用当前用户的素材编号，不接受客户端提供的执行命令或下载地址。
 type StudioRequest struct {
-	Action      string          `json:"action" binding:"required,oneof=plan produce speech popost firered hyperframes code_motion archive openmotion index_shots synthesize"`
+	Action      string          `json:"action" binding:"required,oneof=plan produce speech popost firered hyperframes code_motion archive openmotion index_shots synthesize inspect_reference"`
 	VoiceID     uint64          `json:"voice_id,omitempty"`
 	MusicID     uint64          `json:"music_id,omitempty"`
 	Mute        bool            `json:"mute,omitempty"`

@@ -84,6 +84,8 @@ type TimelineChange struct {
 type TimelineAsset struct {
 	Media      string
 	DurationMS int64
+	// AllowVideoAudio 仅由支持原声独立上轨的画布宿主设置，短剧仍按原有媒体类型校验。
+	AllowVideoAudio bool
 }
 
 // takeDuration 返回某条结果的时长；未知时按片段秒数估，避免把段裁成 0。
