@@ -406,6 +406,15 @@ func TestBuildASS_TimingPositionAndEscaping(t *testing.T) {
 			t.Fatalf("ASS 缺少 %q:\n%s", want, ass)
 		}
 	}
+	for _, want := range []string{
+		"Style: Default,Noto Sans CJK SC,43,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1,1,2,57,57,0,1",
+		"\\bord1\\shad1",
+		"\\bord2\\shad1",
+	} {
+		if !strings.Contains(ass, want) {
+			t.Fatalf("ASS 样式缺少 %q:\n%s", want, ass)
+		}
+	}
 	// 用户文字里的花括号和反斜杠不能被当成 ASS 覆盖标签
 	if strings.Contains(ass, "{标题}") || strings.Contains(ass, `\n`) {
 		t.Fatalf("文字未转义:\n%s", ass)

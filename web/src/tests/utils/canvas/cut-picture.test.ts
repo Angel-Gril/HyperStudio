@@ -246,3 +246,18 @@ test("先遮住答案再切回原镜，重读切点时能找到前镜保存的�
   second.startMs -= 100;
   expect(pictureCues(result.timeline)[0].decision).toBeNull();
 });
+
+test("连续旁白中的参考换镜按唯一覆盖该切点的字幕定位", () => {
+  const { timeline, voice, text } = scene();
+  voice.clips = [clip("voice", { type: "audio", startMs: 500, outMs: 7600 })];
+  text.clips = [{ ...textClip(5200), outMs: 1800 }];
+  const [observation] = pictureCues(timeline);
+  expect(observation.cue).toEqual({ startMs: 5200, cutMs: 6000, endMs: 7000 });
+  expect(observation.line).toBe(voice.clips[0]);
+  expect(mapCue(observation.cue, clip("target", { startMs: 1000, outMs: 3600 }))).toBe(2600);
+
+  text.clips.push({ ...textClip(5800), outMs: 1600 });
+  expect(pictureCues(timeline)[0].cue).toEqual({ startMs: 500, cutMs: 6000, endMs: 8100 });
+  text.hidden = true;
+  expect(pictureCues(timeline)[0].cue).toEqual({ startMs: 500, cutMs: 6000, endMs: 8100 });
+});

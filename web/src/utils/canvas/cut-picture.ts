@@ -132,12 +132,13 @@ export function voiceWindows(timeline: EditorTimeline, voice: EditorClip) {
     .sort((a, b) => a.line.startMs - b.line.startMs);
 }
 
-/** 先筛出画面发生变化的边界，只保留可听配音区间内部的切点。 */
+/** 优先采用保存的取舍，其次用唯一覆盖切点的字幕定位；有歧义时沿用原声区间。 */
 export function pictureCues(timeline: EditorTimeline) {
   const shots = visualCuts(timeline);
   const byEnd = new Map(mainTrack(timeline).clips.map((clip) => [clipEnd(clip), clip]));
   return voiceClips(timeline).flatMap((line) => {
     const endMs = clipEnd(line);
+    const windows = voiceWindows(timeline, line);
     return shots
       .filter((shot) => shot.startMs > line.startMs && shot.startMs < endMs)
       .map((shot) => {
@@ -155,9 +156,15 @@ export function pictureCues(timeline: EditorTimeline) {
               item.voiceStartMs < cutMs &&
               cutMs < item.voiceEndMs,
           ) || null;
-        const cue = decision
-          ? { startMs: decision.voiceStartMs, cutMs, endMs: decision.voiceEndMs }
-          : { startMs: line.startMs, cutMs, endMs };
+        const covering = decision
+          ? []
+          : windows.filter(({ line }) => line.startMs < cutMs && cutMs < clipEnd(line));
+        const anchor = covering.length === 1 ? covering[0].line : line;
+        const cue = {
+          startMs: decision?.voiceStartMs ?? anchor.startMs,
+          cutMs,
+          endMs: decision?.voiceEndMs ?? clipEnd(anchor),
+        };
         return { shot, line, cue, decision };
       });
   });
