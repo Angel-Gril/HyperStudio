@@ -6,7 +6,9 @@ import {
   blankProject,
   fromTemplate,
   applyResult,
+  buildReeditEdit,
 } from "@/pages/studio/project";
+import type { ReeditManifest } from "@/utils/canvas/reedit-manifest";
 import type { AssetDto } from "@/api/asset/type";
 
 const video = {
@@ -91,6 +93,45 @@ describe("工作室剪辑", () => {
     expect(data.voice).toBe("8");
     expect(data.mute).toBe(true);
     expect(buildEdit(data).graph.nodes.length).toBe(3);
+  });
+  test("重剪 manifest 走正式工作室入口，生成重排主轨和独立原声轨", () => {
+    const manifest: ReeditManifest = {
+      version: 1,
+      sourceAssetId: "7",
+      sourceDurationMs: 18000,
+      targetDurationMs: 5000,
+      ratio: "16:9",
+      segments: [
+        {
+          id: "second",
+          timelineStartMs: 0,
+          timelineEndMs: 2000,
+          sourceStartMs: 4000,
+          sourceEndMs: 6000,
+          purpose: "动作先行",
+        },
+        {
+          id: "first",
+          timelineStartMs: 2000,
+          timelineEndMs: 5000,
+          sourceStartMs: 0,
+          sourceEndMs: 3000,
+          purpose: "回到空间",
+        },
+      ],
+      audio: { assetId: "7", sourceStartMs: 0, sourceEndMs: 5000 },
+    };
+    const result = buildReeditEdit({ ...project, title: "重剪测试" }, manifest);
+    const main = result.timeline.tracks.find((track) => track.kind === "main")!;
+    const voice = result.timeline.tracks.find((track) => track.role === "voice")!;
+    expect(main.clips.map((clip) => [clip.inMs, clip.outMs, clip.muted])).toEqual([
+      [4000, 6000, true],
+      [0, 3000, true],
+    ]);
+    expect(voice.clips[0]).toMatchObject({ type: "audio", inMs: 0, outMs: 5000 });
+    expect(result.graph.nodes.find((node) => node.id === "studio-cut")?.data.timeline).toEqual(
+      result.timeline,
+    );
   });
   test("渲染动效后只补本镜，重新规划不沿用旧导出", () => {
     const base = { ...project, plan: roughCut([video, video], []) };

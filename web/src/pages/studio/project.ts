@@ -3,6 +3,7 @@ import { mapAsset } from "@/api/asset";
 import type { StylePlaybook } from "@/api/studio";
 import { emptyTimeline, mainTrack, normalize, textClip } from "@/components/timeline-editor/model";
 import { cutClip } from "@/utils/canvas/cut-timeline";
+import { reeditManifestToTimeline, type ReeditManifest } from "@/utils/canvas/reedit-manifest";
 import { planAssetNodes } from "@/utils/canvas/asset-nodes";
 import { serializeGraph } from "@/utils/canvas/canvas-persistence";
 import { ANIMATED_EDGE_OPTIONS } from "@/constants/canvas";
@@ -61,6 +62,8 @@ export type Project = {
   music: string;
   mute: boolean;
   plan: Plan;
+  /** 可选的原片重剪决定；存在时由 buildEdit 直接生成重排时间线。 */
+  reeditManifest?: ReeditManifest;
   scenes: Scene[];
   notes: string;
   job?: Job;
@@ -294,6 +297,7 @@ export function applyResult(p: Project, job: Job, result: unknown): Project {
 
 /** 从一份计划同时产生编辑器草稿和导出快照，避免预览、成片使用两套时间码。 */
 export function buildEdit(p: Project) {
+  if (p.reeditManifest) return buildReeditEdit(p, p.reeditManifest);
   const shots = p.plan.shots;
   if (!shots.length || shots.length > 80) throw Error("需要 1 至 80 个镜头");
   const timeline = emptyTimeline();
@@ -357,6 +361,32 @@ export function buildEdit(p: Project) {
   }));
   return {
     timeline: normalized,
+    graph: serializeGraph([...nodes, cut], edges, { x: 80, y: 110, zoom: 0.55 }),
+  };
+}
+
+/** 从可复算的重剪 manifest 生成画布图和多轨时间线。 */
+export function buildReeditEdit(p: Project, manifest: ReeditManifest) {
+  const timeline = reeditManifestToTimeline(manifest, p.assets);
+  const usedIds = new Set([manifest.sourceAssetId, manifest.audio?.assetId].filter(Boolean));
+  const used = p.assets.filter((asset) => usedIds.has(asset.id));
+  const nodes = planAssetNodes(used, { x: 0, y: 0 }, []);
+  const cut: CanvasNode = {
+    id: "studio-cut",
+    type: "canvas",
+    position: { x: Math.max(...nodes.map((node) => node.position.x)) + 500, y: 0 },
+    data: { kind: "cut", label: p.title, status: "idle", timeline },
+  };
+  const edges = nodes.map((node) => ({
+    ...ANIMATED_EDGE_OPTIONS,
+    id: "studio-" + node.id,
+    source: node.id,
+    target: cut.id,
+    sourceHandle: null,
+    targetHandle: null,
+  }));
+  return {
+    timeline,
     graph: serializeGraph([...nodes, cut], edges, { x: 80, y: 110, zoom: 0.55 }),
   };
 }
