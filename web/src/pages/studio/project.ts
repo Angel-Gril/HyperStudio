@@ -390,3 +390,45 @@ export function buildReeditEdit(p: Project, manifest: ReeditManifest) {
     graph: serializeGraph([...nodes, cut], edges, { x: 80, y: 110, zoom: 0.55 }),
   };
 }
+
+/** 将外部重剪方案和它引用的素材装进工作室草稿。 */
+export function prepareReeditProject(
+  project: Project,
+  manifest: ReeditManifest,
+  assets: readonly AssetDto[],
+): Project {
+  const source = assets.find((asset) => asset.id === manifest.sourceAssetId);
+  if (!source || source.kind !== "video") throw Error("重剪方案的源片素材不存在");
+  const shots = manifest.segments.map((segment) => ({
+    ...newShot(segment.timelineEndMs - segment.timelineStartMs),
+    kind: "asset" as const,
+    asset_id: Number(manifest.sourceAssetId),
+    in_ms: segment.sourceStartMs,
+    out_ms: segment.sourceEndMs,
+    title: segment.purpose.slice(0, 60),
+  }));
+  return {
+    ...project,
+    mode: "reference",
+    ratio: manifest.ratio,
+    seconds: manifest.targetDurationMs / 1000,
+    reference: source,
+    assets: mergeAssets(project.assets, [...assets]),
+    reeditManifest: manifest,
+    plan: {
+      analysis: manifest.notes ?? "已导入原片重剪方案",
+      script: "",
+      body: "",
+      shots,
+    },
+    scenes: manifest.segments.map((segment) => ({
+      start_ms: segment.timelineStartMs,
+      end_ms: segment.timelineEndMs,
+      description: segment.purpose,
+    })),
+    notes: manifest.notes ?? project.notes,
+    job: undefined,
+    completedProduction: undefined,
+    renders: [],
+  };
+}

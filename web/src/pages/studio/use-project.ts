@@ -27,10 +27,12 @@ import {
   lengthOf,
   makeTemplate,
   mergeAssets,
+  prepareReeditProject,
   type Action,
   type Plan,
   type Project,
 } from "./project";
+import { readReeditManifest } from "@/utils/canvas/reedit-manifest";
 
 function downloadArchive(data: unknown) {
   const raw = atob((data as { zip: string }).zip);
@@ -161,6 +163,29 @@ export function useProject() {
       setBusy(false);
     }
   };
+  const importReeditManifest = (file: File) =>
+    run(async () => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await file.text());
+      } catch {
+        throw Error("重剪方案不是有效 JSON");
+      }
+      const manifest = readReeditManifest(raw);
+      if (!manifest) throw Error("重剪方案校验失败，请检查时间线区间和素材编号");
+      const ids = [manifest.sourceAssetId, manifest.audio?.assetId].filter(
+        (id): id is string => !!id,
+      );
+      const assets = await Promise.all(ids.map((id) => getAsset(id).catch(() => null)));
+      if (assets.some((asset) => !asset)) throw Error("重剪方案引用的素材不存在或已删除");
+      await save(
+        prepareReeditProject(
+          p,
+          manifest,
+          assets.filter((asset): asset is NonNullable<typeof asset> => !!asset),
+        ),
+      );
+    });
   const switchTo = (id: string) =>
     run(async () => {
       if (dirty) await save(p);
@@ -428,5 +453,6 @@ export function useProject() {
       setError("");
       setRetry((i) => i + 1);
     },
+    importReeditManifest,
   };
 }

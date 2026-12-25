@@ -7,6 +7,7 @@ import {
   fromTemplate,
   applyResult,
   buildReeditEdit,
+  prepareReeditProject,
 } from "@/pages/studio/project";
 import type { ReeditManifest } from "@/utils/canvas/reedit-manifest";
 import type { AssetDto } from "@/api/asset/type";
@@ -132,6 +133,30 @@ describe("工作室剪辑", () => {
     expect(result.graph.nodes.find((node) => node.id === "studio-cut")?.data.timeline).toEqual(
       result.timeline,
     );
+  });
+  test("导入重剪方案后草稿带上源片素材、镜头列表和 manifest", () => {
+    const manifest: ReeditManifest = {
+      version: 1,
+      sourceAssetId: "7",
+      sourceDurationMs: 18000,
+      targetDurationMs: 5000,
+      ratio: "16:9",
+      segments: [
+        {
+          id: "s1",
+          timelineStartMs: 0,
+          timelineEndMs: 5000,
+          sourceStartMs: 1000,
+          sourceEndMs: 6000,
+          purpose: "动作镜头",
+        },
+      ],
+    };
+    const next = prepareReeditProject(blankProject(), manifest, [video]);
+    expect(next.reeditManifest).toEqual(manifest);
+    expect(next.assets.map((asset) => asset.id)).toEqual(["7"]);
+    expect(next.plan.shots[0]).toMatchObject({ asset_id: 7, in_ms: 1000, out_ms: 6000 });
+    expect(next.seconds).toBe(5);
   });
   test("渲染动效后只补本镜，重新规划不沿用旧导出", () => {
     const base = { ...project, plan: roughCut([video, video], []) };

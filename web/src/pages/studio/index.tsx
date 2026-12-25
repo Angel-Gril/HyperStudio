@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ArrowDown,
@@ -123,7 +123,9 @@ export default function EditingStudio() {
     template,
     duplicate,
     retry,
+    importReeditManifest,
   } = useProject();
+  const manifestInput = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState<"reference" | "synthesize" | "assets" | "replace" | null>(
     null,
   );
@@ -144,7 +146,11 @@ export default function EditingStudio() {
   const asset = visuals.find((a) => a.id === String(shot?.asset_id));
   const duration = totalOf(shots);
   const missing = shots.filter((s) => !visuals.some((a) => a.id === String(s.asset_id))).length;
-  const changePlan = (patch: Partial<Project["plan"]>) => update({ plan: { ...plan, ...patch } });
+  const changePlan = (patch: Partial<Project["plan"]>) =>
+    update({
+      plan: { ...plan, ...patch },
+      ...(p.reeditManifest ? { reeditManifest: undefined } : {}),
+    });
   const changeShot = (patch: Partial<Shot>) =>
     changePlan({ shots: shots.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
   const swap = (at: number) => {
@@ -207,7 +213,7 @@ export default function EditingStudio() {
   const planValid = p.mode === "reference" ? !!p.reference || !!p.notes.trim() : !!p.topic.trim();
   const rough = () => {
     try {
-      changePlan(roughCut(visuals, p.scenes));
+      update({ plan: roughCut(visuals, p.scenes), reeditManifest: undefined });
       setSelected(0);
       setError("");
     } catch (e) {
@@ -285,11 +291,31 @@ export default function EditingStudio() {
           <Copy />
           另存副本
         </Button>
+        <Button variant="outline" disabled={busy} onClick={() => manifestInput.current?.click()}>
+          <FolderOpen />
+          导入重剪方案
+        </Button>
+        <input
+          ref={manifestInput}
+          className="sr-only"
+          type="file"
+          accept=".json,application/json"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void importReeditManifest(file);
+          }}
+        />
         <Button disabled={locked} onClick={save}>
           <Save />
           保存草稿
         </Button>
       </header>
+      {p.reeditManifest && (
+        <div className="bg-muted rounded-lg px-3 py-2 text-sm" role="status">
+          已载入重剪方案 · {p.reeditManifest.segments.length} 镜 · {p.seconds} 秒 · 声音独立上轨
+        </div>
+      )}
       {error && (
         <div
           role="alert"
@@ -992,12 +1018,15 @@ export default function EditingStudio() {
           </h2>
           <Button
             variant="outline"
-            disabled={locked || !!missing || !shots.length}
+            disabled={locked || !!missing || (!shots.length && !p.reeditManifest)}
             onClick={() => render(false)}
           >
             创建多轨画布
           </Button>
-          <Button disabled={locked || !!missing || !shots.length} onClick={() => render(true)}>
+          <Button
+            disabled={locked || !!missing || (!shots.length && !p.reeditManifest)}
+            onClick={() => render(true)}
+          >
             保存画布并导出 MP4
           </Button>
         </div>
