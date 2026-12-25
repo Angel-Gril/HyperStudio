@@ -149,7 +149,6 @@ export default function EditingStudio() {
   const changePlan = (patch: Partial<Project["plan"]>) =>
     update({
       plan: { ...plan, ...patch },
-      ...(p.reeditManifest ? { reeditManifest: undefined } : {}),
     });
   const changeShot = (patch: Partial<Shot>) =>
     changePlan({ shots: shots.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
@@ -213,7 +212,7 @@ export default function EditingStudio() {
   const planValid = p.mode === "reference" ? !!p.reference || !!p.notes.trim() : !!p.topic.trim();
   const rough = () => {
     try {
-      update({ plan: roughCut(visuals, p.scenes), reeditManifest: undefined });
+      update({ plan: roughCut(visuals, p.scenes) });
       setSelected(0);
       setError("");
     } catch (e) {
@@ -291,7 +290,7 @@ export default function EditingStudio() {
           <Copy />
           另存副本
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => manifestInput.current?.click()}>
+        <Button variant="outline" disabled={locked} onClick={() => manifestInput.current?.click()}>
           <FolderOpen />
           导入重剪方案
         </Button>
@@ -313,7 +312,11 @@ export default function EditingStudio() {
       </header>
       {p.reeditManifest && (
         <div className="bg-muted rounded-lg px-3 py-2 text-sm" role="status">
-          已载入重剪方案 · {p.reeditManifest.segments.length} 镜 · {p.seconds} 秒 · 声音独立上轨
+          <p>
+            已载入重剪方案 · {p.reeditManifest.segments.length} 镜 · {p.seconds} 秒 ·{" "}
+            {p.reeditManifest.audio ? "独立声音轨" : "无声音"}
+          </p>
+          <p>创建多轨画布后，可调整镜头、声音和字幕，并从画布导出。</p>
         </div>
       )}
       {error && (
@@ -365,8 +368,12 @@ export default function EditingStudio() {
         )}
       </div>
       <fieldset
-        disabled={locked}
-        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(15rem,0.9fr)_minmax(18rem,1.15fr)] xl:grid-cols-[minmax(16rem,0.9fr)_minmax(20rem,1.15fr)_minmax(18rem,1fr)]"
+        disabled={locked || !!p.reeditManifest}
+        className={
+          p.reeditManifest
+            ? "hidden"
+            : "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(15rem,0.9fr)_minmax(18rem,1.15fr)] xl:grid-cols-[minmax(16rem,0.9fr)_minmax(20rem,1.15fr)_minmax(18rem,1fr)]"
+        }
       >
         <section className={box}>
           <h2 className="flex items-center gap-2 font-semibold">

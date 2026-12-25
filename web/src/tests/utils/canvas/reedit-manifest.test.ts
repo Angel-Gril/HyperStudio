@@ -1,3 +1,4 @@
+import { readPictureDecision } from "@/utils/canvas/cut-picture";
 import { expect, test } from "bun:test";
 import type { AssetDto } from "@/api/asset/type";
 import {
@@ -82,4 +83,72 @@ test("重剪 manifest 拒绝超过源片边界的区间", () => {
       segments: [{ ...manifest.segments[0], sourceEndMs: 6000, timelineEndMs: 3000 }],
     }),
   ).toContain("不连续或源片区间不匹配");
+});
+
+test("导入校验能处理任意 JSON，并拒绝编辑器无法保留的内容", () => {
+  const bad = [
+    { segments: { length: 2 } },
+    { segments: [null] },
+    { ratio: "4:3" },
+    { segments: [manifest.segments[0], { ...manifest.segments[1], id: "wide" }] },
+    { subtitles: {} },
+    { subtitles: [null] },
+    { subtitles: [{ startMs: 0, endMs: 1000, text: "空间", pos: "outside" }] },
+    { subtitles: [{ startMs: 0, endMs: 1000, text: "空间", size: 999 }] },
+    { subtitles: [...manifest.subtitles!, { startMs: 500, endMs: 1500, text: "重叠" }] },
+    { audio: { ...manifest.audio, timelineStartMs: 1000 } },
+  ];
+  for (const patch of bad) expect(readReeditManifest({ ...manifest, ...patch })).toBeNull();
+});
+
+test("转换使用当前素材的有效时长", () => {
+  expect(() => reeditManifestToTimeline(manifest, [{ ...source, durationMs: 3500 }])).toThrow();
+  expect(() => reeditManifestToTimeline(manifest, [{ ...source, durationMs: null }])).toThrow();
+  const other = { ...source, id: "8", kind: "audio" as const, durationMs: 2500 };
+  const withOther = { ...manifest, audio: { ...manifest.audio!, assetId: "8" } };
+  expect(() => reeditManifestToTimeline(withOther, [source, other])).toThrow();
+});
+
+test("独立音频保留真实媒体类型", () => {
+  const other = { ...source, id: "8", kind: "audio" as const };
+  const withOther = { ...manifest, audio: { ...manifest.audio!, assetId: "8" } };
+  const voice = reeditManifestToTimeline(withOther, [source, other]).tracks.find(
+    (track) => track.role === "voice",
+  );
+  expect(voice?.clips[0]).toMatchObject({ type: "audio", host: { assetId: "8" } });
+  expect(voice?.clips[0].host).not.toHaveProperty("sourceMedia");
+});
+
+test("带参考依据的方案在画布审阅中保留声音锚点和适用条件", () => {
+  const decision = {
+    reason: "在旁白说出数量前先展示整群，保留观众判断规模的时间",
+    condition: "全景能辨认群体。若主体太小则先交代个体",
+    reference: "行为观察 · 12–18 秒",
+    voiceStartMs: 250,
+    voiceEndMs: 1800,
+  };
+  const input = {
+    ...manifest,
+    segments: [{ ...manifest.segments[0], decision }, manifest.segments[1]],
+  };
+  const timeline = reeditManifestToTimeline(input, [source]);
+  const picture = timeline.tracks.find((track) => track.kind === "main")!.clips[0];
+  expect(readPictureDecision(picture)).toEqual({ ...decision, startMs: 0, endMs: 1000 });
+  for (const patch of [
+    { voiceStartMs: 1000 },
+    { voiceEndMs: 4000 },
+    { reference: 123 },
+    { reason: "" },
+  ]) {
+    expect(
+      readReeditManifest({
+        ...input,
+        segments: [
+          { ...input.segments[0], decision: { ...decision, ...patch } },
+          input.segments[1],
+        ],
+      }),
+    ).toBeNull();
+  }
+  expect(readReeditManifest({ ...input, audio: undefined })).toBeNull();
 });

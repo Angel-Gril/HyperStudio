@@ -366,7 +366,7 @@ export function buildEdit(p: Project) {
 }
 
 /** 从可复算的重剪 manifest 生成画布图和多轨时间线。 */
-export function buildReeditEdit(p: Project, manifest: ReeditManifest) {
+function buildReeditEdit(p: Project, manifest: ReeditManifest) {
   const timeline = reeditManifestToTimeline(manifest, p.assets);
   const usedIds = new Set([manifest.sourceAssetId, manifest.audio?.assetId].filter(Boolean));
   const used = p.assets.filter((asset) => usedIds.has(asset.id));
@@ -399,6 +399,7 @@ export function prepareReeditProject(
 ): Project {
   const source = assets.find((asset) => asset.id === manifest.sourceAssetId);
   if (!source || source.kind !== "video") throw Error("重剪方案的源片素材不存在");
+  reeditManifestToTimeline(manifest, assets);
   const shots = manifest.segments.map((segment) => ({
     ...newShot(segment.timelineEndMs - segment.timelineStartMs),
     kind: "asset" as const,
