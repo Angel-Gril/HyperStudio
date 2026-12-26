@@ -23,7 +23,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { canvasTab, type CanvasMedia } from "@/pages/drama/workspace/final/host";
 import { canonicalStructuredValue } from "@/utils/canvas/collaboration-graph";
 import { cutClip, cutMediaForCanvas, cutRatio } from "@/utils/canvas/cut-timeline";
+import { buildCutProfile } from "@/utils/canvas/cut-profile";
 import type { CanvasNode } from "@/types";
+import { CutProfileSummary } from "./cut-profile-summary";
 
 /** 只有打开工作台时才订阅相连的素材。时间线存回节点，随画布的乐观锁和本地草稿一起保存。 */
 export default function CutWorkspace({
@@ -46,6 +48,7 @@ export default function CutWorkspace({
   const [history, setHistory] = useState(emptyHistory<EditorTimeline>);
   const [focus, setFocus] = useState<{ clipId: string; atMs: number; nonce: number }>();
   const issues = useMemo(() => inspectCaptionSync(timeline), [timeline]);
+  const profile = useMemo(() => buildCutProfile(timeline), [timeline]);
   const [comparison, setComparison] = useState<{ preview: EditorTimeline | null } | null>(null);
   const comparing = comparison !== null;
   useLayoutEffect(() => {
@@ -193,16 +196,19 @@ export default function CutWorkspace({
   return (
     <>
       {!comparing && (
-        <CutCaptionReview
-          issues={issues}
-          onLocate={(issue) =>
-            setFocus((prior) => ({
-              clipId: issue.clipId,
-              atMs: issue.startMs,
-              nonce: (prior?.nonce ?? 0) + 1,
-            }))
-          }
-        />
+        <>
+          <CutProfileSummary profile={profile} />
+          <CutCaptionReview
+            issues={issues}
+            onLocate={(issue) =>
+              setFocus((prior) => ({
+                clipId: issue.clipId,
+                atMs: issue.startMs,
+                nonce: (prior?.nonce ?? 0) + 1,
+              }))
+            }
+          />
+        </>
       )}
       <div className="min-h-0 flex-1">
         <TimelineEditor
