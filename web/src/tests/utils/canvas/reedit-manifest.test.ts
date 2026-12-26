@@ -2,6 +2,8 @@ import { readPictureDecision } from "@/utils/canvas/cut-picture";
 import { expect, test } from "bun:test";
 import type { AssetDto } from "@/api/asset/type";
 import {
+  alignReeditManifestToFrames,
+  inspectReeditFrameAlignment,
   readReeditManifest,
   reeditManifestToTimeline,
   validateReeditManifest,
@@ -58,6 +60,63 @@ test("重剪 manifest 允许源片镜头重排，但要求时间线连续", () =
       ],
     }),
   ).toContain("不连续");
+});
+
+test("重剪 manifest 能识别并修正落在源片帧之间的入点", () => {
+  const frameTimed: ReeditManifest = {
+    ...manifest,
+    sourceFrameRate: 30,
+    sourceDurationMs: 200000,
+    segments: [
+      {
+        ...manifest.segments[0],
+        sourceStartMs: 145867,
+        sourceEndMs: 146867,
+      },
+      { ...manifest.segments[1], sourceStartMs: 0, sourceEndMs: 2000 },
+    ],
+  };
+  const report = inspectReeditFrameAlignment(frameTimed);
+  expect(report?.frameRate).toBe(30);
+  expect(report?.issues).toEqual([
+    { segmentId: "wide", frame: 4376, actualMs: 145867, alignedMs: 145866, deltaMs: -1 },
+  ]);
+  const aligned = alignReeditManifestToFrames(frameTimed);
+  expect(aligned.segments[0]).toMatchObject({ sourceStartMs: 145866, sourceEndMs: 146866 });
+  expect(aligned.segments[0].timelineEndMs - aligned.segments[0].timelineStartMs).toBe(
+    aligned.segments[0].sourceEndMs - aligned.segments[0].sourceStartMs,
+  );
+  expect(aligned.segments[1]).toEqual(frameTimed.segments[1]);
+});
+
+test("没有声明源片帧率时不猜测帧边界", () => {
+  expect(inspectReeditFrameAlignment(manifest)).toBeNull();
+  expect(alignReeditManifestToFrames(manifest)).toBe(manifest);
+});
+
+test("帧修正不会把镜头出点推过源片尾部", () => {
+  const nearEnd: ReeditManifest = {
+    ...manifest,
+    sourceFrameRate: 30,
+    sourceDurationMs: 5000,
+    segments: [
+      {
+        ...manifest.segments[0],
+        sourceStartMs: 3999,
+        sourceEndMs: 4999,
+      },
+      { ...manifest.segments[1], sourceStartMs: 0, sourceEndMs: 2000 },
+    ],
+  };
+  const aligned = alignReeditManifestToFrames(nearEnd);
+  expect(aligned.segments[0]).toMatchObject({ sourceStartMs: 4000, sourceEndMs: 5000 });
+  expect(validateReeditManifest(aligned)).toBeNull();
+});
+
+test("重剪 manifest 拒绝不可信的源片帧率", () => {
+  for (const sourceFrameRate of [0, -1, 121, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(validateReeditManifest({ ...manifest, sourceFrameRate })).toContain("源片帧率无效");
+  }
 });
 
 test("重剪 manifest 生成静音主轨、连续原声和字幕轨", () => {

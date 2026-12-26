@@ -67,6 +67,8 @@ export type ReeditManifest = {
   sourceAssetId: string;
   /** 原片时长。 */
   sourceDurationMs: number;
+  /** 可选的源片帧率。声明后工作室可以检查入点是否落在帧之间。 */
+  sourceFrameRate?: number;
   /** 成片目标时长。 */
   targetDurationMs: number;
   /** 输出画幅。 */
@@ -83,6 +85,19 @@ export type ReeditManifest = {
   subtitles?: ReeditSubtitle[];
   /** 人工说明，便于回看为什么选择这段画面。 */
   notes?: string;
+};
+
+export type ReeditFrameAlignmentIssue = {
+  segmentId: string;
+  frame: number;
+  actualMs: number;
+  alignedMs: number;
+  deltaMs: number;
+};
+
+export type ReeditFrameAlignment = {
+  frameRate: number;
+  issues: ReeditFrameAlignmentIssue[];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -178,6 +193,55 @@ function validateCaptionSync(manifest: Partial<ReeditManifest>) {
   return null;
 }
 
+function frameBoundaryMs(frame: number, frameRate: number) {
+  return Math.floor((frame * 1000) / frameRate);
+}
+
+/** 检查重剪镜头入点是否落在源片帧时钟之间，不声明帧率时不做猜测。 */
+export function inspectReeditFrameAlignment(manifest: ReeditManifest): ReeditFrameAlignment | null {
+  const frameRate = manifest.sourceFrameRate;
+  if (!frameRate) return null;
+  const issues = manifest.segments.flatMap((segment) => {
+    const length = segment.sourceEndMs - segment.sourceStartMs;
+    const maxStartMs = manifest.sourceDurationMs - length;
+    const requestedFrame = Math.round((segment.sourceStartMs * frameRate) / 1000);
+    const maxFrame = Math.floor((maxStartMs * frameRate) / 1000);
+    const frame = Math.min(Math.max(requestedFrame, 0), maxFrame);
+    const alignedMs = frameBoundaryMs(frame, frameRate);
+    if (alignedMs === segment.sourceStartMs) return [];
+    return [
+      {
+        segmentId: segment.id,
+        frame,
+        actualMs: segment.sourceStartMs,
+        alignedMs,
+        deltaMs: alignedMs - segment.sourceStartMs,
+      },
+    ];
+  });
+  return { frameRate, issues };
+}
+
+/** 将重剪入点移到最近的源片帧前边界，并保持每个镜头原有时长。 */
+export function alignReeditManifestToFrames(manifest: ReeditManifest): ReeditManifest {
+  const report = inspectReeditFrameAlignment(manifest);
+  if (!report?.issues.length) return manifest;
+  const issues = new Map(report.issues.map((issue) => [issue.segmentId, issue]));
+  return {
+    ...manifest,
+    segments: manifest.segments.map((segment) => {
+      const issue = issues.get(segment.id);
+      if (!issue) return segment;
+      const length = segment.sourceEndMs - segment.sourceStartMs;
+      return {
+        ...segment,
+        sourceStartMs: issue.alignedMs,
+        sourceEndMs: issue.alignedMs + length,
+      };
+    }),
+  };
+}
+
 function validateSegments(
   segments: ReeditSegment[],
   sourceMs: number,
@@ -230,6 +294,14 @@ export function validateReeditManifest(value: unknown): string | null {
     targetDurationMs > MAX_CUT_MS
   ) {
     return "重剪方案的源片或成片时长无效";
+  }
+  if (
+    manifest.sourceFrameRate !== undefined &&
+    (!Number.isFinite(manifest.sourceFrameRate) ||
+      manifest.sourceFrameRate <= 0 ||
+      manifest.sourceFrameRate > 120)
+  ) {
+    return "重剪方案的源片帧率无效";
   }
   if (!Array.isArray(segments) || !segments.length || segments.length > MAX_TRACK_CLIPS) {
     return "重剪方案没有有效镜头或超过单轨片段上限";

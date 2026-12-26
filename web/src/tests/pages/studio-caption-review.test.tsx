@@ -132,3 +132,32 @@ test("外置音频可声明为含环境声的混音，保留原始声音入出�
     dom.restore();
   }
 });
+
+test("源片声明帧率后提示入点取整，并可保持镜头时长修正", async () => {
+  const dom = await installDom();
+  const { ReeditReview } = await import("@/pages/studio/reedit-review");
+  const frameTimed = {
+    ...manifest,
+    sourceFrameRate: 30,
+    segments: [{ ...manifest.segments[0], sourceStartMs: 5001, sourceEndMs: 8001 }],
+  } satisfies ReeditManifest;
+  let saved = frameTimed;
+  const view = await dom.mount(
+    <ReeditReview
+      manifest={frameTimed}
+      assets={assets}
+      locked={false}
+      onChange={(next) => {
+        saved = next;
+      }}
+    />,
+  );
+  try {
+    expect(view.container.textContent).toContain("源片入点没有落在帧边界");
+    await dom.click(view.container.querySelector('[aria-label="按源片帧时钟修正"]'));
+    expect(saved.segments[0]).toMatchObject({ sourceStartMs: 5000, sourceEndMs: 8000 });
+  } finally {
+    await view.unmount();
+    dom.restore();
+  }
+});

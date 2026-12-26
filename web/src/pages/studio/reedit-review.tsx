@@ -2,8 +2,11 @@ import { useMemo, useState } from "react";
 import type { AssetDto } from "@/api/asset/type";
 import { CutCaptionReview } from "@/components/canvas-editor/cut-caption-review";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import { inspectCaptionSync } from "@/utils/canvas/cut-caption-sync";
 import {
+  alignReeditManifestToFrames,
+  inspectReeditFrameAlignment,
   reeditManifestToTimeline,
   validateReeditManifest,
   type ReeditManifest,
@@ -29,6 +32,7 @@ export function ReeditReview({
       return { error: e instanceof Error ? e.message : "无法读取重剪方案" };
     }
   }, [manifest, assets]);
+  const frameReview = useMemo(() => inspectReeditFrameAlignment(manifest), [manifest]);
   if (!review.issues)
     return (
       <p role="alert" className="text-destructive text-sm">
@@ -44,6 +48,13 @@ export function ReeditReview({
       key === "mixed" && manifest.audio
         ? { ...manifest, audio: { ...manifest.audio, mixed: value } }
         : { ...manifest, [key]: value };
+    const problem = validateReeditManifest(next);
+    setError(problem ?? "");
+    if (!problem) onChange(next);
+  };
+  const alignFrames = () => {
+    if (locked || !frameReview?.issues.length) return;
+    const next = alignReeditManifestToFrames(manifest);
     const problem = validateReeditManifest(next);
     setError(problem ?? "");
     if (!problem) onChange(next);
@@ -69,6 +80,40 @@ export function ReeditReview({
           </p>
         )}
       </div>
+      {frameReview && frameReview.issues.length > 0 && (
+        <div className="bg-amber-500/10 border-amber-500/30 grid gap-2 rounded-lg border p-3">
+          <p className="font-medium">
+            检测到 {frameReview.issues.length} 个镜头的源片入点没有落在帧边界
+          </p>
+          <p className="text-muted-foreground text-xs">
+            源片帧率 {frameReview.frameRate}{" "}
+            fps。当前导出可能在切点多留或跳过一帧，修正只会移动源片入点并保持镜头时长与声音时钟不变。
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              aria-label="按源片帧时钟修正"
+              disabled={locked}
+              size="sm"
+              variant="outline"
+              onClick={alignFrames}
+            >
+              按源片帧时钟修正
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              示例{" "}
+              {frameReview.issues
+                .slice(0, 3)
+                .map((issue) => `${issue.segmentId} ${issue.deltaMs}ms`)
+                .join("、")}
+            </span>
+          </div>
+        </div>
+      )}
+      {frameReview && frameReview.issues.length === 0 && (
+        <p className="text-muted-foreground text-xs" role="status">
+          源片入点已按 {frameReview.frameRate} fps 帧时钟对齐。
+        </p>
+      )}
       {manifest.audio && (
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <label className="flex items-center gap-2">
