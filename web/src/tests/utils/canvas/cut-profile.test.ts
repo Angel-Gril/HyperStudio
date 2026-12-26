@@ -17,7 +17,10 @@ test("提取镜长分布、原声字幕覆盖和片尾镜长，不把观察值�
     clip("voice-b", { startMs: 4500, outMs: 3000, type: "audio", host: { mixedAudio: true } }),
   ];
   const text = timeline.tracks.find((track) => track.kind === "text")!;
-  text.clips = [{ ...textClip(1000), outMs: 3000 }, { ...textClip(7000), outMs: 2000 }];
+  text.clips = [
+    { ...textClip(1000), outMs: 3000 },
+    { ...textClip(7000), outMs: 2000 },
+  ];
   const profile = buildCutProfile(timeline);
   expect(profile).toMatchObject({
     durationMs: 15000,
@@ -29,7 +32,13 @@ test("提取镜长分布、原声字幕覆盖和片尾镜长，不把观察值�
     finalShotMs: 6000,
     quality: "usable",
   });
-  expect(profile.shotLengthMs).toEqual({ min: 2000, p25: 2750, median: 3500, p75: 4500, max: 6000 });
+  expect(profile.shotLengthMs).toEqual({
+    min: 2000,
+    p25: 2750,
+    median: 3500,
+    p75: 4500,
+    max: 6000,
+  });
   expect(profile.voiceCoverage).toBeCloseTo(0.5);
   expect(profile.captionCoverage).toBeCloseTo(5 / 15);
   expect(profile.caveats).toContain("原声包含混音，声音覆盖只代表素材区间，不代表旁白落句");

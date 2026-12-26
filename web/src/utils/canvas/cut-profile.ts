@@ -1,6 +1,7 @@
 import { clipEnd, clipLength, mainTrack, timelineEnd } from "@/components/timeline-editor/model";
 import type { EditorClip, EditorTimeline } from "@/components/timeline-editor/types";
-import { isSourceMix, voiceClips, visualCuts } from "./cut-timeline";
+import { voiceClips } from "./cut-picture";
+import { isSourceMix, visualCuts } from "./cut-timeline";
 
 /**
  * 可迁移的剪辑特征，只描述当前时间线里实际观察到的分布。
@@ -68,8 +69,8 @@ function distribution(values: readonly number[]): Distribution | null {
 }
 
 function visiblePictureClips(timeline: EditorTimeline) {
-  return mainTrack(timeline).clips
-    .filter(
+  return mainTrack(timeline)
+    .clips.filter(
       (clip) =>
         (clip.type === "video" || clip.type === "image") &&
         clip.overlay?.opacity !== 0 &&
@@ -122,7 +123,8 @@ export function buildCutProfile(timeline: EditorTimeline): CutProfile {
   const caveats: string[] = [];
   if (pictures.length < 3) caveats.push("画面镜头太少，镜长分布只能作为弱证据");
   if (!voices.length) caveats.push("没有可识别的原声轨，无法比较配音覆盖");
-  if (voices.some(isSourceMix)) caveats.push("原声包含混音，声音覆盖只代表素材区间，不代表旁白落句");
+  if (voices.some(isSourceMix))
+    caveats.push("原声包含混音，声音覆盖只代表素材区间，不代表旁白落句");
   if (!captions.length) caveats.push("没有独立字幕，字幕覆盖暂不可比较");
   const quality =
     pictures.length >= 8 && voices.length > 0

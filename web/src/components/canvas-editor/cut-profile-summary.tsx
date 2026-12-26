@@ -20,9 +20,7 @@ export function CutProfileSummary({ profile }: { profile: CutProfile }) {
       <div className="text-muted-foreground mt-3 grid gap-2 text-xs">
         <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
           <span>实际换镜 · {profile.visualCutCount} 次</span>
-          <span>
-            镜长中位 · {seconds(distribution?.median ?? null)}
-          </span>
+          <span>镜长中位 · {seconds(distribution?.median ?? null)}</span>
           <span>
             镜长四分位 · {seconds(distribution?.p25 ?? null)}–{seconds(distribution?.p75 ?? null)}
           </span>
@@ -31,8 +29,10 @@ export function CutProfileSummary({ profile }: { profile: CutProfile }) {
           <span>片尾镜长 · {seconds(profile.finalShotMs)}</span>
         </div>
         <p>
-          数据可信度 · {profile.quality === "strong" ? "较高" : profile.quality === "usable" ? "可参考" : "不足"}
-          {profile.mixedVoiceSegmentCount > 0 && ` · ${profile.mixedVoiceSegmentCount} 段原声含混音`}
+          数据可信度 ·{" "}
+          {profile.quality === "strong" ? "较高" : profile.quality === "usable" ? "可参考" : "不足"}
+          {profile.mixedVoiceSegmentCount > 0 &&
+            ` · ${profile.mixedVoiceSegmentCount} 段原声含混音`}
         </p>
         {profile.caveats.length > 0 && (
           <ul className="list-disc space-y-0.5 pl-4">
