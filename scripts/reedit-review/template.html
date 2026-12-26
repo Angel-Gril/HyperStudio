@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>双版审片</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1013;
+        --panel: #121a1e;
+        --raised: #1a2429;
+        --edge: #2b363c;
+        --muted: #9aaeb6;
+        --text: #f3f6f6;
+        --sea: #96dfce;
+        --gold: #f6c281;
+        --deep: #0c2c28;
+        font:
+          14px/1.52 "Microsoft YaHei UI",
+          "PingFang SC",
+          system-ui,
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .shell {
+        width: min(1740px, 100%);
+        margin: auto;
+        padding: 0 3vw 44px;
+      }
+      button,
+      a,
+      textarea {
+        font: inherit;
+        color: inherit;
+      }
+      a {
+        text-underline-offset: 4px;
+        text-decoration-color: #55676e;
+      }
+      button,
+      a.button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 1px solid var(--edge);
+        background: var(--raised);
+        border-radius: 8px;
+        cursor: pointer;
+        padding: 8px 13px;
+        transition:
+          background 0.14s,
+          border-color 0.14s;
+        text-decoration: none;
+      }
+      button:hover,
+      a.button:hover {
+        border-color: #73949f;
+        background: #233038;
+      }
+      button[disabled] {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid var(--sea);
+        outline-offset: 3px;
+      }
+      button[aria-pressed="true"],
+      button.primary {
+        color: var(--sea);
+        background: var(--deep);
+        border-color: #519989;
+      }
+      button.solid {
+        background: var(--sea);
+        color: #0b2722;
+        border-color: transparent;
+        font-weight: 600;
+      }
+      .titlebar,
+      .bar,
+      .group-row,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .titlebar {
+        padding: 20px 0 17px;
+        border-bottom: 1px solid var(--edge);
+        margin-bottom: 21px;
+      }
+      .source-row {
+        display: flex;
+        align-items: center;
+        gap: 10px 16px;
+        flex-wrap: wrap;
+        margin: -6px 0 15px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .source-row a,
+      #endingDialog a {
+        color: var(--sea);
+      }
+      .source-row p {
+        overflow-wrap: anywhere;
+      }
+      .source-row #final {
+        font-weight: 600;
+      }
+      .source-row button {
+        margin-left: auto;
+        padding: 6px 12px;
+      }
+      #endingDialog {
+        color: var(--text);
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        border-radius: 14px;
+        padding: 18px;
+        width: min(94vw, 1120px);
+        max-height: 94dvh;
+      }
+      #endingDialog::backdrop {
+        background: rgba(0, 5, 8, 0.81);
+      }
+      #endingDialog video {
+        display: block;
+        background: #000;
+        aspect-ratio: 16/9;
+        width: 100%;
+        max-height: 60dvh;
+        object-fit: contain;
+        border-radius: 7px;
+      }
+      #endingDialog p {
+        color: var(--muted);
+        margin-top: 12px;
+      }
+      #endingDialog .bar:last-child {
+        padding-bottom: 0;
+      }
+      #endingDialog h2 {
+        font-size: 18px;
+      }
+      @media (max-width: 680px) {
+        .source-row button {
+          margin-left: 0;
+        }
+        #endingDialog {
+          padding: 12px;
+        }
+        #endingDialog .bar {
+          justify-content: flex-start;
+        }
+      }
+      .brand {
+        display: grid;
+        place-items: center;
+        border: 1px solid #3e7169;
+        color: var(--sea);
+        width: 39px;
+        height: 39px;
+        border-radius: 12px;
+      }
+      .brand svg {
+        width: 26px;
+        height: 26px;
+      }
+      .heading {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+      }
+      h1,
+      h2,
+      p,
+      h3 {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: 22px;
+        letter-spacing: 0.07em;
+        font-weight: 620;
+      }
+      .kicker {
+        letter-spacing: 0.09em;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .sub {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .push {
+        margin-left: auto;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(320px, 26vw, 412px);
+        gap: 22px;
+        align-items: start;
+      }
+      .viewer {
+        min-width: 0;
+      }
+      .frame {
+        position: relative;
+        background: #020303;
+        aspect-ratio: 16/9;
+        overflow: hidden;
+        border-radius: 12px;
+        cursor: pointer;
+        isolation: isolate;
+        border: 1px solid #334247;
+      }
+      .frame video {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        object-fit: contain;
+      }
+      #va {
+        opacity: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      .frame[data-active="A"] #va {
+        opacity: 1;
+      }
+      .badge {
+        position: absolute;
+        left: 12px;
+        bottom: 12px;
+        z-index: 4;
+        background: rgba(6, 13, 15, 0.8);
+        color: var(--sea);
+        padding: 3px 10px;
+        border-radius: 6px;
+        font-variant-numeric: tabular-nums;
+        font-size: 12px;
+        border: 1px solid #b7dada42;
+        pointer-events: none;
+      }
+      .frame[data-active="A"] .badge {
+        color: var(--gold);
+      }
+      .center {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 3;
+        pointer-events: none;
+      }
+      .center svg {
+        width: 62px;
+        height: 62px;
+        padding: 16px 14px 16px 18px;
+        border-radius: 50%;
+        background: #10191bb8;
+        border: 1px solid #c8f2e786;
+        fill: white;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .bar {
+        gap: 8px;
+        padding: 12px 0;
+      }
+      .bar button {
+        font-size: 13px;
+        min-height: 34px;
+        padding: 6px 12px;
+      }
+      #count,
+      #clock,
+      .tc {
+        font:
+          12px ui-monospace,
+          Consolas,
+          monospace;
+        letter-spacing: 0.02em;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      #clock {
+        color: var(--text);
+        font-size: 13px;
+      }
+      #play {
+        min-width: 59px;
+      }
+      .switch {
+        display: flex;
+        gap: 3px;
+        padding: 3px;
+        background: #060a0d;
+        border-radius: 9px;
+      }
+      .switch button {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        min-height: 30px;
+      }
+      .switch #showA[aria-pressed="true"] {
+        background: #463420;
+        color: var(--gold);
+      }
+      .switch #showB[aria-pressed="true"] {
+        background: var(--deep);
+        color: var(--sea);
+      }
+      .timeline {
+        position: relative;
+        margin: 3px 0 5px;
+        height: 33px;
+      }
+      #bars,
+      #marks {
+        display: flex;
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        border-radius: 5px;
+      }
+      #bars i {
+        display: block;
+        height: 100%;
+        background: #30434c;
+        border-right: 2px solid var(--bg);
+      }
+      #bars i.changed {
+        background: #3b7b75;
+      }
+      #bars i.now {
+        background: var(--sea);
+      }
+      #marks {
+        pointer-events: none;
+      }
+      #marks i {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        border: 1px solid var(--gold);
+        background: #edb68212;
+        border-radius: 4px;
+      }
+      #scrub {
+        display: block;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+        opacity: 0;
+        margin: 0;
+      }
+      .timeline:focus-within {
+        outline: 1px solid var(--sea);
+        outline-offset: 3px;
+      }
+      #needle {
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        width: 2px;
+        background: #fff;
+        pointer-events: none;
+        box-shadow: 0 0 4px #0009;
+      }
+      #needle:before {
+        content: "";
+        position: absolute;
+        top: -1px;
+        left: -3px;
+        width: 8px;
+        height: 6px;
+        border-radius: 2px;
+        background: #fff;
+      }
+      .ticks {
+        display: flex;
+        justify-content: space-between;
+        color: #8da2ab;
+        font:
+          11px Consolas,
+          monospace;
+        padding: 1px 0;
+      }
+      .shot {
+        margin-top: 14px;
+        display: grid;
+        gap: 8px;
+        padding: 14px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--edge);
+        background: var(--panel);
+      }
+      .shot b {
+        color: var(--sea);
+        font-weight: 550;
+      }
+      #cue {
+        color: #dce5e8;
+        line-height: 1.8;
+        min-height: 1.8em;
+      }
+      #reason,
+      #case {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.75;
+      }
+      .aside {
+        display: grid;
+        gap: 17px;
+        min-width: 0;
+      }
+      .group-row h2 {
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: 0.02em;
+      }
+      #groups {
+        display: grid;
+        gap: 7px;
+      }
+      .group {
+        padding: 7px 10px 7px 7px;
+        gap: 12px;
+        text-align: left;
+        justify-content: flex-start;
+        min-width: 0;
+        background: var(--panel);
+        border-color: transparent;
+        border-radius: 10px;
+      }
+      .group img {
+        width: 82px;
+        aspect-ratio: 16/9;
+        object-fit: cover;
+        border-radius: 5px;
+      }
+      .group .line {
+        min-width: 0;
+        display: grid;
+        gap: 4px;
+        overflow-wrap: anywhere;
+      }
+      .group strong {
+        font-weight: 540;
+      }
+      .group .vote {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--sea);
+      }
+      .group[aria-pressed="true"] .tc {
+        color: #aacbc7;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        border-radius: 12px;
+        padding: 16px;
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      #question {
+        font-size: 15px;
+        line-height: 1.75;
+        font-weight: 540;
+      }
+      .choices,
+      .tags {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .choices {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .choices button {
+        padding: 8px 4px;
+        font-size: 13px;
+      }
+      .tags button {
+        border-radius: 16px;
+        padding: 4px 10px;
+        font-size: 12px;
+        background: transparent;
+      }
+      .tags button[aria-pressed="true"] {
+        background: var(--deep);
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        border: 1px solid var(--edge);
+        background: #0f1519;
+        resize: vertical;
+        padding: 9px 10px;
+        border-radius: 7px;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      textarea::placeholder {
+        color: #7f959f;
+      }
+      details {
+        font-size: 13px;
+      }
+      details > summary {
+        cursor: pointer;
+        color: var(--muted);
+      }
+      details[open] summary {
+        margin-bottom: 10px;
+      }
+      #idea p {
+        color: #bacbd0;
+        line-height: 1.8;
+        margin: 6px 0;
+      }
+      #idea b {
+        font-weight: 550;
+        margin-right: 6px;
+        color: var(--text);
+      }
+      #idea .a {
+        color: var(--gold);
+      }
+      #idea .b {
+        color: var(--sea);
+      }
+      footer {
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.8;
+        border-top: 1px solid var(--edge);
+        margin-top: 24px;
+        padding: 19px 0 0;
+      }
+      #notice {
+        color: var(--gold);
+        margin: 14px 0;
+      }
+      #reset,
+      .plain {
+        font-size: 12px;
+        color: var(--muted);
+        background: transparent;
+        border-color: transparent;
+        padding: 4px 0;
+      }
+      #keys {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      kbd {
+        font-family: inherit;
+        font-size: 11px;
+        display: inline-block;
+        color: #cfdbdf;
+        border: 1px solid #314048;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      @media (min-width: 1500px) {
+        .frame {
+          max-height: calc(100vh - 310px);
+          min-height: 455px;
+          width: 100%;
+        }
+      }
+      @media (max-width: 1130px) {
+        .layout {
+          grid-template-columns: minmax(0, 1fr) 315px;
+          gap: 15px;
+        }
+        .bar {
+          gap: 5px;
+        }
+        .bar button {
+          font-size: 12px;
+          padding: 6px 9px;
+        }
+        .shell {
+          padding-inline: 18px;
+        }
+        .group img {
+          width: 70px;
+        }
+      }
+      @media (max-width: 920px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .aside {
+          grid-template-columns: 1fr 1fr;
+          align-items: start;
+        }
+        .group-row {
+          grid-column: 1/-1;
+        }
+        .group {
+          min-height: 64px;
+        }
+        .heading {
+          gap: 8px;
+        }
+        .kicker {
+          display: none;
+        }
+        #keys {
+          display: none;
+        }
+      }
+      @media (max-width: 680px) {
+        .shell {
+          padding-inline: 12px;
+        }
+        .titlebar {
+          padding: 14px 0 12px;
+          gap: 9px;
+          margin-bottom: 14px;
+        }
+        .brand {
+          width: 31px;
+          height: 31px;
+        }
+        h1 {
+          font-size: 18px;
+        }
+        .titlebar a {
+          display: none;
+        }
+        .titlebar .solid {
+          font-size: 12px;
+        }
+        .aside {
+          grid-template-columns: 1fr;
+        }
+        .group {
+          min-height: 54px;
+        }
+        .group img {
+          width: 72px;
+        }
+        .badge {
+          bottom: 7px;
+          left: 7px;
+          font-size: 11px;
+        }
+        .shot {
+          padding: 12px;
+        }
+        .bar .push {
+          margin-left: 0;
+        }
+        .timeline {
+          height: 24px;
+        }
+        #clock {
+          order: 2;
+        }
+        #groups {
+          grid-template-columns: 1fr 1fr;
+        }
+        .group {
+          padding: 9px 7px;
+          gap: 4px;
+        }
+        .group img {
+          display: none;
+        }
+        .group .tc {
+          font-size: 10px;
+        }
+        .group strong {
+          font-size: 13px;
+        }
+        .bar {
+          justify-content: space-between;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="titlebar">
+        <div class="brand" aria-hidden="true">
+          <svg
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-width="2"
+          >
+            <path d="M3 10c8-6 17 6 26 0M3 16c8-6 17 6 26 0M3 22c8-6 17 6 26 0" />
+          </svg>
+        </div>
+        <div class="heading">
+          <h1 id="title"></h1>
+          <span class="kicker">同声画面对照</span>
+        </div>
+        <div class="push"></div>
+        <a id="canvas" class="button" target="_blank" rel="noopener">编辑画布 ↗</a>
+        <button id="export" class="solid" disabled>导出反馈</button>
+      </header>
+      <div class="source-row" id="creditRow">
+        <p id="originNote"></p>
+        <a id="final" target="_blank" rel="noopener" hidden>打开成片 ↗</a>
+        <button id="compareEnding" hidden>对比片尾</button>
+      </div>
+      <p id="notice" hidden role="status"></p>
+      <main class="layout">
+        <section class="viewer" aria-label="放映画面">
+          <div class="frame" id="frame" data-active="B">
+            <video id="vb" preload="auto" playsinline disablepictureinpicture></video>
+            <video id="va" muted preload="auto" playsinline disablepictureinpicture></video>
+            <div id="center" class="center">
+              <svg viewBox="0 0 20 20"><path d="M4 2L18 10 4 18Z" /></svg>
+            </div>
+            <div class="badge" id="badge">B　重剪</div>
+          </div>
+          <div class="bar">
+            <button id="play" class="primary">播放</button><span id="clock"></span>
+            <span class="push"></span>
+            <div class="switch" role="group" aria-label="画面版本">
+              <button id="showA" aria-pressed="false">A　顺剪</button
+              ><button id="showB" aria-pressed="true">B　重剪</button>
+            </div>
+            <button id="repeat" aria-pressed="false">循环本段</button
+            ><button id="full">看全片</button>
+          </div>
+          <div class="timeline">
+            <div id="bars"></div>
+            <div id="marks"></div>
+            <div id="needle"></div>
+            <input type="range" id="scrub" aria-label="影片时间" min="0" step="1" value="0" />
+          </div>
+          <div class="ticks" id="ticks"></div>
+          <section class="shot" aria-label="当前镜头">
+            <div class="group-row">
+              <b id="shotTitle"></b><span id="source" class="tc push"></span>
+            </div>
+            <p id="cue"></p>
+            <p id="reason"></p>
+            <div class="group-row">
+              <button id="previous">上一镜</button><button id="next">下一镜</button
+              ><button id="ending" class="push">回看片尾</button>
+            </div>
+          </section>
+        </section>
+        <aside class="aside">
+          <div class="group-row">
+            <h2>换镜对照</h2>
+            <span class="push" id="count"></span>
+          </div>
+          <div id="groups"></div>
+          <section class="panel" aria-label="审片选择">
+            <h3 id="question"></h3>
+            <div class="choices" id="choices"></div>
+            <div class="tags" id="tags"></div>
+            <textarea
+              maxlength="500"
+              rows="2"
+              id="note"
+              placeholder="可选，记下哪一处让你作出判断"
+              aria-label="选择理由"
+            ></textarea>
+            <div class="group-row">
+              <span class="sub" id="persist">选择只保存在本机</span
+              ><button class="push" id="reset">清除本段</button>
+            </div>
+            <details id="idea">
+              <summary>展开本段剪辑思路</summary>
+              <p><b class="a">A</b><span id="whyA"></span></p>
+              <p><b class="b">B</b><span id="whyB"></span></p>
+              <p><b>适用边界</b><span id="limit"></span></p>
+              <button id="payoff" hidden>跳到后文看呼应</button>
+            </details>
+          </section>
+        </aside>
+      </main>
+      <dialog id="endingDialog" aria-labelledby="endingHeading">
+        <div class="group-row">
+          <h2 id="endingHeading">片尾对照</h2>
+          <button class="push" id="closeEnding">关闭</button>
+        </div>
+        <div class="bar" role="group" aria-label="选择片尾版本">
+          <button id="previousEnding" aria-pressed="false">上版</button>
+          <button id="revisedEnding" aria-pressed="true">新剪</button>
+          <button id="replayEnding" class="push">重播片尾</button>
+        </div>
+        <video id="endingPlayer" controls playsinline preload="none"></video>
+        <p id="endingNote"></p>
+        <div class="bar">
+          <a id="playExcerpt" target="_blank" rel="noopener">单看片尾</a>
+          <a id="playRevised" class="push" target="_blank" rel="noopener">打开新版全片 ↗</a>
+        </div>
+      </dialog>
+      <footer>
+        <div id="keys">
+          <span><kbd>空格</kbd> 播放或暂停</span><span><kbd>A</kbd> <kbd>B</kbd> 同时刻换画</span
+          ><span><kbd>←</kbd> <kbd>→</kbd> 前后两秒</span>
+        </div>
+        <div class="push">
+          <a id="draft" target="_blank" rel="noopener">工作室草稿</a>　<a
+            id="audit"
+            target="_blank"
+            rel="noopener"
+            >B 版验收</a
+          >　<a id="old" target="_blank" rel="noopener">原画布</a>
+        </div>
+        <p id="case"></p>
+      </footer>
+    </div>
+    <script type="application/json" id="project">
+      __DATA__
+    </script>
+    <script>
+      __LOGIC__;
+    </script>
+  </body>
+</html>
