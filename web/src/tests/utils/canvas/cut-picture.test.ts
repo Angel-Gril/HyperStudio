@@ -253,11 +253,15 @@ test("连续旁白中的参考换镜按唯一覆盖该切点的字幕定位", ()
   text.clips = [{ ...textClip(5200), outMs: 1800 }];
   const [observation] = pictureCues(timeline);
   expect(observation.cue).toEqual({ startMs: 5200, cutMs: 6000, endMs: 7000 });
+  expect(observation.canMap).toBe(true);
   expect(observation.line).toBe(voice.clips[0]);
   expect(mapCue(observation.cue, clip("target", { startMs: 1000, outMs: 3600 }))).toBe(2600);
 
   text.clips.push({ ...textClip(5800), outMs: 1600 });
+  expect(pictureCues(timeline)[0].canMap).toBe(false);
   expect(pictureCues(timeline)[0].cue).toEqual({ startMs: 500, cutMs: 6000, endMs: 8100 });
   text.hidden = true;
   expect(pictureCues(timeline)[0].cue).toEqual({ startMs: 500, cutMs: 6000, endMs: 8100 });
+  voice.clips[0].host = { assetId: "8", mixedAudio: true };
+  expect(pictureCues(timeline)[0].canMap).toBe(false);
 });

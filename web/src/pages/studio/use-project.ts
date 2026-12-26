@@ -32,7 +32,11 @@ import {
   type Plan,
   type Project,
 } from "./project";
-import { readReeditManifest, validateReeditManifest } from "@/utils/canvas/reedit-manifest";
+import {
+  readReeditManifest,
+  validateReeditManifest,
+  type ReeditManifest,
+} from "@/utils/canvas/reedit-manifest";
 
 function downloadArchive(data: unknown) {
   const raw = atob((data as { zip: string }).zip);
@@ -71,6 +75,23 @@ export function useProject() {
     setProject((v) => {
       if (!v.reeditManifest) return { ...v, ...patch };
       return patch.title === undefined ? v : { ...v, title: patch.title };
+    });
+  };
+  const updateCaptionChecks = ({
+    checkBurnedSubtitles,
+    linkSubtitlesToAudio,
+    audio,
+  }: ReeditManifest) => {
+    if (locked || running.current) return;
+    setProject((v) => {
+      if (!v.reeditManifest) return v;
+      const reeditManifest = {
+        ...v.reeditManifest,
+        checkBurnedSubtitles,
+        linkSubtitlesToAudio,
+        audio: v.reeditManifest.audio && { ...v.reeditManifest.audio, mixed: audio?.mixed },
+      };
+      return validateReeditManifest(reeditManifest) ? v : { ...v, reeditManifest };
     });
   };
   const select = useCallback((d?: Draft) => {
@@ -469,5 +490,6 @@ export function useProject() {
       setRetry((i) => i + 1);
     },
     importReeditManifest,
+    updateCaptionChecks,
   };
 }

@@ -8,7 +8,14 @@ import {
   updateClip,
 } from "@/components/timeline-editor/model";
 import type { EditorClip, EditorTimeline } from "@/components/timeline-editor/types";
-import { cutClipHost, canAddClips, MAX_CUT_MS, medianShotMs, visualCuts } from "./cut-timeline";
+import {
+  cutClipHost,
+  canAddClips,
+  isSourceMix,
+  MAX_CUT_MS,
+  medianShotMs,
+  visualCuts,
+} from "./cut-timeline";
 
 /** 末镜上的剪辑依据。只保存当时的判断与时码，不把参考素材带进作品。 */
 export interface EndingDecision {
@@ -66,8 +73,7 @@ export function endingEvidence(timeline: EditorTimeline) {
     for (const clip of track.clips) {
       if (clip.muted || clip.volume === 0) continue;
       if (track.role === "voice") {
-        if (cutClipHost(clip)?.sourceMedia === "video")
-          mixEndMs = Math.max(mixEndMs ?? 0, clipEnd(clip));
+        if (isSourceMix(clip)) mixEndMs = Math.max(mixEndMs ?? 0, clipEnd(clip));
         else voiceEndMs = Math.max(voiceEndMs ?? 0, clipEnd(clip));
       }
       if (track.role === "music") musicEndMs = Math.max(musicEndMs ?? 0, clipEnd(clip));

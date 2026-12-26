@@ -298,7 +298,7 @@ export interface TimelineEditorProps {
   /** 画面比例，如 "9:16"；认不出来按 9:16 */
   ratio: string;
   /** 让编辑器选中某个片段并把播放头移到它的起点（nonce 每次加一，同一个片段也能重复触发）；不需要为 undefined */
-  focus?: { clipId: string; nonce: number };
+  focus?: { clipId: string; nonce: number; atMs?: number };
   /** 分栏尺寸的存储 id 前缀：同一个宿主的不同场景用不同前缀，每人拖出的尺寸各记一份 */
   layoutId: string;
 }

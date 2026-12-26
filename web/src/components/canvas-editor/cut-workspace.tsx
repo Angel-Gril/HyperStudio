@@ -1,12 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNodeConnections, useNodesData, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
-import { Columns2 } from "lucide-react";
+import { Clapperboard, Columns2 } from "lucide-react";
 import { getAsset } from "@/api/asset";
 import { Button } from "@/components/ui/button";
 import { CutComparison } from "./cut-comparison";
+import { CutCaptionReview } from "./cut-caption-review";
+import { inspectCaptionSync } from "@/utils/canvas/cut-caption-sync";
+import { readPictureDecision } from "@/utils/canvas/cut-picture";
+import { seconds } from "./cut-reference-media";
 import {
   TimelineEditor,
+  InspectorSection,
   emptyHistory,
   pushHistory,
   undoHistory,
@@ -39,6 +44,8 @@ export default function CutWorkspace({
   const sources = useNodesData<CanvasNode>(links.map((edge) => edge.source));
   const { updateNodeData } = useReactFlow<CanvasNode>();
   const [history, setHistory] = useState(emptyHistory<EditorTimeline>);
+  const [focus, setFocus] = useState<{ clipId: string; atMs: number; nonce: number }>();
+  const issues = useMemo(() => inspectCaptionSync(timeline), [timeline]);
   const [comparison, setComparison] = useState<{ preview: EditorTimeline | null } | null>(null);
   const comparing = comparison !== null;
   useLayoutEffect(() => {
@@ -57,6 +64,7 @@ export default function CutWorkspace({
     ) {
       setHistory(emptyHistory);
       setComparison(null);
+      setFocus(undefined);
     }
   }, [timeline]);
   useLayoutEffect(() => {
@@ -133,6 +141,24 @@ export default function CutWorkspace({
           </Select>
         </div>
       ),
+      inspectorExtra: (clip) => {
+        const decision = readPictureDecision(clip);
+        if (!decision) return null;
+        return (
+          <InspectorSection title="配画依据" icon={<Clapperboard />}>
+            <p className="text-muted-foreground">
+              选镜时的原声 {seconds(decision.voiceStartMs)} → {seconds(decision.voiceEndMs)}
+            </p>
+            {decision.reason && <p className="break-words">{decision.reason}</p>}
+            {decision.condition && (
+              <p className="text-muted-foreground break-words">适用条件 · {decision.condition}</p>
+            )}
+            {decision.reference && (
+              <p className="text-muted-foreground break-words">{decision.reference}</p>
+            )}
+          </InspectorSection>
+        );
+      },
       resolve: (clip) => {
         const host = clip.host as { followNodeId?: string } | null;
         const source = host?.followNodeId
@@ -166,8 +192,21 @@ export default function CutWorkspace({
   };
   return (
     <>
+      {!comparing && (
+        <CutCaptionReview
+          issues={issues}
+          onLocate={(issue) =>
+            setFocus((prior) => ({
+              clipId: issue.clipId,
+              atMs: issue.startMs,
+              nonce: (prior?.nonce ?? 0) + 1,
+            }))
+          }
+        />
+      )}
       <div className="min-h-0 flex-1">
         <TimelineEditor
+          focus={focus}
           timeline={comparison?.preview ?? timeline}
           readOnly={readOnly || comparing}
           comparisonPanel={

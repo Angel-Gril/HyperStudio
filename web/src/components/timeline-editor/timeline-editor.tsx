@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
 
-import { findClip, mainTrack, updateTrack } from "./model";
+import { clipEnd, findClip, mainTrack, updateTrack } from "./model";
 import { Inspector } from "./inspector";
 import { rebaseInspectorDraft } from "./inspector-draft";
 import { MediaPanel } from "./media-panel";
@@ -120,7 +120,10 @@ export function TimelineEditor({
     const found = findClip(timelineRef.current, focus.clipId);
     if (!found) return;
     player.handle.pause();
-    player.handle.seek(found.clip.startMs);
+    const at = focus.atMs ?? found.clip.startMs;
+    player.handle.seek(
+      at >= found.clip.startMs && at < clipEnd(found.clip) ? at : found.clip.startMs,
+    );
   }, [focus, player.handle]);
 
   /** 一次完整的修改交给宿主，临时预览作废 */

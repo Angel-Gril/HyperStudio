@@ -104,7 +104,9 @@ func (g graphSpec) videoLines() ([]string, string) {
 		last = fmt.Sprintf("v%d", i)
 	}
 	if g.assPath != "" {
-		lines = append(lines, fmt.Sprintf("[%s]ass=filename='%s'[vsub]", last, escapeQuoted(g.assPath)))
+		// 先消除拼接点的毫秒取整误差。ASS 把浮点秒截成整数毫秒，恰在边界的帧
+		// 可能被当作前一毫秒。仅在查字幕时加一微秒，烧录后恢复原帧时钟。
+		lines = append(lines, fmt.Sprintf("[%s]fps=%d,settb=AVTB,setpts=PTS+1,ass=filename='%s',setpts=PTS-1[vsub]", last, g.spec.FPS, escapeQuoted(g.assPath)))
 		last = "vsub"
 	}
 	return lines, last

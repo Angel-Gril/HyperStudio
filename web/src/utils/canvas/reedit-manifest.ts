@@ -39,6 +39,8 @@ export type ReeditAudio = {
   timelineStartMs?: number;
   /** 声音轨音量，缺省为 100。 */
   volume?: number;
+  /** 独立音频含旁白以外的声音，需试听确定落句。 */
+  mixed?: boolean;
 };
 
 /** 与时间线同步的独立字幕。 */
@@ -73,6 +75,10 @@ export type ReeditManifest = {
   segments: ReeditSegment[];
   /** 连续声音，可省略以生成纯画面时间线。 */
   audio?: ReeditAudio;
+  /** 画面含烧录字幕，并且画面与原声素材共用源时码（可为逐帧同序代理）。 */
+  checkBurnedSubtitles?: boolean;
+  /** 将独立字幕绑定到导入时对应的声音源区间，标题除外。 */
+  linkSubtitlesToAudio?: boolean;
   /** 独立字幕，可省略。 */
   subtitles?: ReeditSubtitle[];
   /** 人工说明，便于回看为什么选择这段画面。 */
@@ -94,6 +100,7 @@ function validateAudio(audio: ReeditAudio, targetMs: number): string | null {
   const volume = audio.volume === undefined ? 100 : audio.volume;
   if (
     !isAssetId(audio.assetId) ||
+    (audio.mixed !== undefined && typeof audio.mixed !== "boolean") ||
     !isRange(audio.sourceStartMs, audio.sourceEndMs) ||
     !isInteger(start) ||
     start < 0 ||
@@ -149,6 +156,26 @@ function validDecision(segment: ReeditSegment, audio?: ReeditAudio) {
     Math.max(d.voiceStartMs, segment.timelineStartMs) <
       Math.min(d.voiceEndMs, segment.timelineEndMs)
   );
+}
+
+function validateCaptionSync(manifest: Partial<ReeditManifest>) {
+  const { checkBurnedSubtitles, linkSubtitlesToAudio, audio, subtitles } = manifest;
+  if (
+    [checkBurnedSubtitles, linkSubtitlesToAudio].some(
+      (value) => value !== undefined && typeof value !== "boolean",
+    )
+  )
+    return "重剪字幕时码设置无效";
+  if (!checkBurnedSubtitles && !linkSubtitlesToAudio) return null;
+  if (!audio) return "核对字幕时码需要指定声音素材";
+  const start = audio.timelineStartMs ?? 0;
+  const end = start + (audio.sourceEndMs - audio.sourceStartMs);
+  if (
+    linkSubtitlesToAudio &&
+    subtitles?.some((s) => s.style !== "title" && (s.startMs < start || s.endMs > end))
+  )
+    return "绑定原声的字幕超出声音区间";
+  return null;
 }
 
 function validateSegments(
@@ -223,7 +250,8 @@ export function validateReeditManifest(value: unknown): string | null {
     (segments.some((segment) => !validDecision(segment, audio))
       ? "配画依据缺失或声音锚点超出对应区间"
       : null) ||
-    (subtitles === undefined ? null : validateSubtitles(subtitles, targetDurationMs))
+    (subtitles === undefined ? null : validateSubtitles(subtitles, targetDurationMs)) ||
+    validateCaptionSync(manifest)
   );
 }
 /** 读取并校验外部 JSON，失败时返回 null，避免把不完整方案写入画布。 */
@@ -231,8 +259,12 @@ export function readReeditManifest(value: unknown): ReeditManifest | null {
   return validateReeditManifest(value) ? null : (value as ReeditManifest);
 }
 
-function audioClip(asset: AssetDto, audio: ReeditAudio, label: string): EditorClip {
-  const base = cutClip(asset, label);
+function audioClip(
+  asset: AssetDto,
+  audio: ReeditAudio,
+  burnedSubtitleSourceId?: string,
+): EditorClip {
+  const base = cutClip(asset, "原片连续声音");
   const host = cutClipHost(base)!;
   return {
     ...base,
@@ -243,7 +275,12 @@ function audioClip(asset: AssetDto, audio: ReeditAudio, label: string): EditorCl
     outMs: audio.sourceEndMs,
     overlay: null,
     text: null,
-    host: { ...host, ...(asset.kind === "video" ? { sourceMedia: "video" } : {}) },
+    host: {
+      ...host,
+      ...(asset.kind === "video" ? { sourceMedia: "video" } : {}),
+      ...(audio.mixed && { mixedAudio: true }),
+      ...(burnedSubtitleSourceId && { burnedSubtitleSourceId }),
+    },
     volume: audio.volume ?? 100,
   };
 }
@@ -270,6 +307,14 @@ export function reeditManifestToTimeline(
   const text = timeline.tracks.find((track) => track.kind === "text")!;
   main.name = "参考重剪 · 画面判断";
   text.name = "重剪字幕";
+  // 外部镜头名可能与内部生成的声音、字幕 ID 重名。保持旧镜头 ID 稳定。
+  const ids = new Set(manifest.segments.map((s) => "reedit-" + s.id));
+  const availableId = (base: string) => {
+    let id = base;
+    while (ids.has(id)) id += "-";
+    ids.add(id);
+    return id;
+  };
   for (const [index, segment] of manifest.segments.entries()) {
     const clip = cutClip(source, String(index + 1).padStart(2, "0") + " · " + segment.purpose);
     main.clips.push({
@@ -303,11 +348,17 @@ export function reeditManifestToTimeline(
     }
     const voice = timeline.tracks.find((track) => track.role === "voice")!;
     voice.name = "原片连续声音";
-    voice.clips.push(audioClip(audioAsset, manifest.audio, "原片连续声音"));
+    const sound = audioClip(
+      audioAsset,
+      manifest.audio,
+      manifest.checkBurnedSubtitles ? source.id : undefined,
+    );
+    sound.id = availableId(sound.id);
+    voice.clips.push(sound);
   }
   for (const [index, subtitle] of (manifest.subtitles ?? []).entries()) {
     const clip = textClip(subtitle.startMs);
-    clip.id = "reedit-subtitle-" + index;
+    clip.id = availableId("reedit-subtitle-" + index);
     clip.outMs = subtitle.endMs - subtitle.startMs;
     clip.text = {
       text: subtitle.text,
@@ -315,6 +366,13 @@ export function reeditManifestToTimeline(
       pos: subtitle.pos ?? "bottom",
       size: subtitle.size ?? 100,
     };
+    if (manifest.linkSubtitlesToAudio && manifest.audio && clip.text.style === "subtitle") {
+      const { assetId, sourceStartMs, timelineStartMs = 0 } = manifest.audio;
+      const offset = sourceStartMs - timelineStartMs;
+      clip.host = {
+        captionAudio: { assetId, inMs: subtitle.startMs + offset, outMs: subtitle.endMs + offset },
+      };
+    }
     text.clips.push(clip);
   }
   return normalize(timeline);

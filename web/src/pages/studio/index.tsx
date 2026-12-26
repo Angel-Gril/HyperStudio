@@ -25,6 +25,7 @@ import type { AssetDto } from "@/api/asset/type";
 import { searchAssetShots, type AssetShot } from "@/api/studio";
 import { cn } from "@/lib/utils";
 import { useProject } from "./use-project";
+import { ReeditReview } from "./reedit-review";
 import { GenerateShot } from "./generate";
 import { BatchGenerateShots } from "./batch-generate";
 import {
@@ -124,6 +125,7 @@ export default function EditingStudio() {
     duplicate,
     retry,
     importReeditManifest,
+    updateCaptionChecks,
   } = useProject();
   const manifestInput = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState<"reference" | "synthesize" | "assets" | "replace" | null>(
@@ -311,13 +313,13 @@ export default function EditingStudio() {
         </Button>
       </header>
       {p.reeditManifest && (
-        <div className="bg-muted rounded-lg px-3 py-2 text-sm" role="status">
-          <p>
-            已载入重剪方案 · {p.reeditManifest.segments.length} 镜 · {p.seconds} 秒 ·{" "}
-            {p.reeditManifest.audio ? "独立声音轨" : "无声音"}
-          </p>
-          <p>创建多轨画布后，可调整镜头、声音和字幕，并从画布导出。</p>
-        </div>
+        <ReeditReview
+          key={draft?.id}
+          manifest={p.reeditManifest}
+          assets={p.assets}
+          locked={locked}
+          onChange={updateCaptionChecks}
+        />
       )}
       {error && (
         <div

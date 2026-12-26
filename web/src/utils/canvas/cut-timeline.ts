@@ -30,8 +30,21 @@ type CutClipHost = {
   endingDecision?: EndingDecision;
   /** 声音取自原视频。音轨引用同一份素材，导出时读取其音频流。 */
   sourceMedia?: "video";
+  /** 外置音频为混音，文件结尾不代表旁白落句。 */
+  mixedAudio?: boolean;
   /** 最近一次按原声配画时采用的依据。 */
   pictureDecision?: PictureDecision;
+  /** 该原声与指定视频的烧录字幕共用源时码，包含同序代理。 */
+  burnedSubtitleSourceId?: string;
+  /** 独立字幕在配音素材中对应的原始区间，切分后保留以供复核。 */
+  captionAudio?: {
+    /** 绑定的配音素材编号。 */
+    assetId: string;
+    /** 句首在配音素材中的毫秒数。 */
+    inMs: number;
+    /** 句尾在配音素材中的毫秒数。 */
+    outMs: number;
+  };
   assetId?: string;
   src?: string;
   followNodeId?: string;
@@ -40,6 +53,12 @@ type CutClipHost = {
 };
 
 export const cutClipHost = (clip: EditorClip) => clip.host as CutClipHost | null;
+
+/** 视频原声或标明的外置混音可能包含多句旁白、间奏和环境声。 */
+export function isSourceMix(clip: EditorClip) {
+  const host = cutClipHost(clip);
+  return host?.sourceMedia === "video" || host?.mixedAudio === true;
+}
 
 /** 位于实际换画处的主轨片段。同一来源只切开声音或字幕，不会给参考节奏增加切点。 */
 export function visualCuts(timeline: EditorTimeline) {

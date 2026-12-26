@@ -671,6 +671,176 @@ test("保存有条件的剪法后可在另一画布读取，按新片镜长和�
   }
 });
 
+test("长混音按字幕定位时只在本句换算，不把整段声音当成一句", async () => {
+  const dom = await installTimelineDom();
+  const { ReactFlowProvider } = await import("@xyflow/react");
+  const { default: CutWorkspace } = await import("@/components/canvas-editor/cut-workspace");
+  const { emptyTimeline, mainTrack, textClip } = await import("@/components/timeline-editor/model");
+  const makeScene = (id: string, long: boolean): CanvasNode => {
+    const t = emptyTimeline();
+    const length = long ? 180000 : 4000;
+    const source = { assetId: "9", durationMs: 200000, src: "/s.mp4", label: "活动主体" };
+    mainTrack(t).clips = [
+      clip(id + "-1", { ref: null, host: source, muted: true, outMs: 2000 }),
+      clip(id + "-2", {
+        ref: null,
+        host: source,
+        muted: true,
+        startMs: 2000,
+        inMs: 4000,
+        outMs: length + 2000,
+      }),
+    ];
+    t.tracks.find((tr) => tr.role === "voice")!.clips = [
+      clip("mix", {
+        type: "audio",
+        ref: null,
+        outMs: length,
+        host: {
+          assetId: "8",
+          src: "/mix.wav",
+          durationMs: length,
+          mixedAudio: true,
+          label: "原片混音",
+        },
+      }),
+    ];
+    t.tracks.find((tr) => tr.kind === "text")!.clips = long
+      ? [textClip(1000), textClip(90000)]
+      : [textClip(1000)];
+    return {
+      id,
+      type: "canvas",
+      position: { x: 0, y: 0 },
+      data: { kind: "cut", label: id, timeline: t },
+    };
+  };
+  const current = makeScene("current", true);
+  const timeline = current.data.timeline!;
+  const other = makeScene("example", false);
+  const view = await dom.mount(
+    <ReactFlowProvider defaultNodes={[current, other]}>
+      <CutWorkspace id={current.id} timeline={timeline} active readOnly={false} />
+    </ReactFlowProvider>,
+  );
+  const button = (label: string) =>
+    [...view.container.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === label || b.textContent === label,
+    );
+  const choose = (label: string, value: string) =>
+    dom.act(async () => {
+      const el = view.container.querySelector<HTMLSelectElement>(
+        'select[aria-label="' + label + '"]',
+      )!;
+      el.value = value;
+      el.dispatchEvent(new dom.win.Event("change", { bubbles: true }));
+    });
+  try {
+    await dom.click(button("剪法对照"));
+    await dom.click(button("配音配画"));
+    await choose("参考剪辑", "cut-example");
+    expect(!!button("参考切点 90 秒")).toBe(false);
+    expect(view.container.textContent).toContain("先在「字幕定位」中选择一句");
+    const caption = timeline.tracks.find((tr) => tr.kind === "text")!.clips[1];
+    await choose("字幕定位", caption.id);
+    expect(button("参考切点 91 秒")).toBeDefined();
+    await dom.click(button("参考切点 91 秒"));
+    expect(
+      view.container.querySelector<HTMLInputElement>('[aria-label="画面起点（秒）"]')?.value,
+    ).toBe("91");
+    expect(mainTrack(timeline).clips[1].startMs).toBe(2000);
+  } finally {
+    await view.unmount();
+    dom.restore();
+  }
+});
+
+test("从字幕时码差异定位原镜，按原声回看 B，应用和撤销时重新检查", async () => {
+  const dom = await installTimelineDom();
+  dom.win.HTMLMediaElement.prototype.play = () => Promise.resolve();
+  const { ReactFlowProvider, useNodesData } = await import("@xyflow/react");
+  const { default: CutWorkspace } = await import("@/components/canvas-editor/cut-workspace");
+  const { emptyTimeline, mainTrack } = await import("@/components/timeline-editor/model");
+  const initial = emptyTimeline();
+  const source = { assetId: "7", src: "/proxy.mp4", durationMs: 50000, label: "有字幕的画面" };
+  mainTrack(initial).clips = [
+    clip("open", { ref: null, host: source, muted: true, outMs: 30000 }),
+    clip("risk", {
+      ref: null,
+      host: source,
+      muted: true,
+      startMs: 30000,
+      inMs: 38000,
+      outMs: 42000,
+    }),
+  ];
+  initial.tracks.find((t) => t.role === "voice")!.clips = [
+    clip("sound", {
+      type: "audio",
+      ref: null,
+      outMs: 34000,
+      host: {
+        assetId: "9",
+        src: "/original.mp4",
+        durationMs: 50000,
+        burnedSubtitleSourceId: "7",
+        sourceMedia: "video",
+      },
+    }),
+  ];
+  const node: CanvasNode = {
+    id: "cut",
+    type: "canvas",
+    position: { x: 0, y: 0 },
+    data: { kind: "cut", label: "剪辑", timeline: initial },
+  };
+  let timeline = initial;
+  function Scene() {
+    const current = useNodesData<CanvasNode>(node.id)?.data.timeline ?? initial;
+    useEffect(() => {
+      timeline = current;
+    }, [current]);
+    return <CutWorkspace id={node.id} timeline={current} active readOnly={false} />;
+  }
+  const view = await dom.mount(
+    <ReactFlowProvider defaultNodes={[node]}>
+      <Scene />
+    </ReactFlowProvider>,
+  );
+  const button = (label: string) =>
+    [...view.container.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === label || b.textContent === label,
+    );
+  try {
+    expect(view.container.textContent).toContain("1 处字幕时码待核对");
+    expect(view.container.textContent).toContain("画面 38 秒 · 原声 30 秒");
+    await dom.click(view.container.querySelector('summary[aria-label="核对字幕时码"]'));
+    await dom.click(button("定位第 2 镜"));
+    await dom.click(button("剪法对照"));
+    expect(view.container.querySelector<HTMLSelectElement>('[aria-label="原剪镜头"]')?.value).toBe(
+      "risk",
+    );
+    await dom.click(button("按原声时码选画面"));
+    expect(
+      view.container.querySelector<HTMLInputElement>('[aria-label="源入点（秒）"]')?.value,
+    ).toBe("30");
+    await dom.click(button("回看提案 B"));
+    expect(timeline).toEqual(initial);
+    await dom.click(button("应用 B"));
+    expect(mainTrack(timeline).clips[1].inMs).toBe(30000);
+    expect(view.container.textContent).not.toContain("字幕时码待核对");
+    expect(timeline.tracks.find((t) => t.role === "voice")).toEqual(
+      initial.tracks.find((t) => t.role === "voice"),
+    );
+    await dom.click(button("撤销"));
+    expect(view.container.textContent).toContain("1 处字幕时码待核对");
+    expect(timeline).toEqual(initial);
+  } finally {
+    await view.unmount();
+    dom.restore();
+  }
+});
+
 test("剪辑台收到远端时间线后，旧的撤销快照不能覆盖远端改动", async () => {
   const dom = await installTimelineDom();
   const { ReactFlowProvider, useNodesData, useStoreApi } = await import("@xyflow/react");

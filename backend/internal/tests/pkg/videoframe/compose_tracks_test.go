@@ -395,6 +395,33 @@ func TestWrapCaption_BreaksCJKAndLatinWithinWidth(t *testing.T) {
 	}
 }
 
+// 第一镜为 25 帧，毫秒入出点只能写成 833。拼接时后续帧可能略早于整数毫秒，
+// 故字幕必须在最终输出帧上判断，首帧显示，尾帧排除。
+func TestComposeTimeline_SubtitlesFollowOutputFrames(t *testing.T) {
+	e := needFFmpeg(t)
+	needASS(t)
+	dir := t.TempDir()
+	video := silentVideo(t, dir, "black", "320x240", "5")
+	dst := filepath.Join(dir, "timed.mp4")
+	plan := videoframe.ComposePlan{
+		Main: []videoframe.ComposeClip{{Path: video, OutMS: 833}, {Path: video, OutMS: 3667}},
+		Texts: []videoframe.ComposeText{
+			{StartMS: 1000, LenMS: 500, Text: "TEST", Size: 150},
+			// 第 111 帧按 1/30 秒浮点换算时，截断到毫秒可能得到 3699。
+			{StartMS: 3700, LenMS: 500, Text: "TEST", Size: 150},
+		},
+	}
+	if err := e.ComposeTimeline(context.Background(), plan, "4:3", dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []float64{0.9, 1, 1.4, 1.5, 3.6, 3.7, 4.2} {
+		lit := brightCount(t, e, dst, sec, 0.6, 1) > 15
+		if lit != (sec >= 1 && sec < 1.5 || sec >= 3.7 && sec < 4.2) {
+			t.Errorf("%.1f 秒字幕显示状态错误，实际为 %t", sec, lit)
+		}
+	}
+}
+
 func TestBuildASS_TimingPositionAndEscaping(t *testing.T) {
 	ass := videoframe.BuildASS([]videoframe.ComposeText{
 		{StartMS: 1000, LenMS: 2500, Text: "底部字幕", Style: "subtitle", Pos: "bottom", Size: 100},
