@@ -45,29 +45,64 @@ const notify = (text) => {
   $("notice").hidden = !text;
   $("notice").textContent = text;
 };
+// A 版缓冲时会临时暂停声音时钟，保留用户的播放选择。
+let playing = false;
+let animationFrame;
 const jump = (ms) => {
   const t = Math.min(length - 1, Math.max(0, ms)) / 1000;
   if (A.readyState >= 1) A.currentTime = t;
   B.currentTime = t;
+  align();
   render();
 };
+function pause() {
+  playing = false;
+  cancelAnimationFrame(animationFrame);
+  A.pause();
+  B.pause();
+  $("play").textContent = "播放";
+  $("center").hidden = false;
+  render();
+}
+function unavailableA() {
+  $("showA").disabled = true;
+  if (mode === "A") variant("B");
+  notify("A 版暂时无法读取。B 版仍然可以独立播放。");
+}
 function align() {
-  if (A.readyState < 1 || A.seeking) return;
   const lag = B.currentTime - A.currentTime;
-  if (Math.abs(lag) > (B.paused ? 0.022 : 0.09)) A.currentTime = B.currentTime;
-  A.playbackRate = B.paused || Math.abs(lag) < 0.021 ? 1 : lag < 0 ? 0.98 : 1.02;
+  const seek = Math.abs(lag) > (B.paused ? 0.022 : 0.09);
+  if (mode === "A" && (seek || A.seeking || B.seeking || A.readyState < 3 || B.readyState < 3)) {
+    // 让 A 追到固定的时间点。连续追逐播放中的 B 会在长 GOP 视频里反复触发解码。
+    A.pause();
+    B.pause();
+    if (seek && !A.seeking && A.readyState >= 1) A.currentTime = B.currentTime;
+    return;
+  }
+  if (!playing || B.ended) return;
+  if (B.paused) {
+    B.play().catch((e) => {
+      if (e.name === "AbortError") return;
+      pause();
+      notify("播放失败，请检查 " + data.bFile);
+    });
+  }
+  if ($("showA").disabled || A.seeking || A.ended) return;
+  A.playbackRate = Math.abs(lag) < 0.021 ? 1 : lag < 0 ? 0.98 : 1.02;
+  if (A.paused) {
+    A.play().catch((e) => {
+      if (e.name !== "AbortError") unavailableA();
+    });
+  }
 }
 function variant(next) {
+  if (next === "A" && $("showA").disabled) return;
   mode = next;
   press($("showA"), next === "A");
   press($("showB"), next === "B");
   $("frame").dataset.active = next;
   $("badge").textContent = next === "A" ? "A　顺剪" : "B　重剪";
-  if (next === "A") {
-    if (A.readyState >= 1 && Math.abs(A.currentTime - B.currentTime) > 0.018)
-      A.currentTime = B.currentTime;
-    if (!B.paused && A.paused) A.play().catch(() => notify("请检查顺剪文件 " + data.aFile));
-  }
+  align();
   current = -1;
   render();
 }
@@ -84,20 +119,15 @@ function setLoop(v) {
 }
 function play() {
   if (B.ended) jump(looping ? groups[selected].start : 0);
-  align();
-  B.play().catch((e) => {
-    if (e.name !== "AbortError") notify("播放失败，请检查 " + data.bFile);
-  });
-  A.play().catch((e) => {
-    if (e.name !== "AbortError") notify("A 版暂时无法读取。B 版仍然可以独立播放。");
-  });
+  if (playing) return;
+  playing = true;
+  $("play").textContent = "暂停";
+  $("center").hidden = true;
+  advance();
 }
 function toggle() {
-  if (B.paused) play();
-  else {
-    B.pause();
-    A.pause();
-  }
+  if (playing) pause();
+  else play();
 }
 function whole(ms, autoplay) {
   setLoop(false);
@@ -143,11 +173,10 @@ function render() {
   if (m >= 0 && m !== marker && !looping && document.activeElement !== $("note")) select(m, false);
   marker = m;
 }
-let animationFrame;
 function advance() {
-  if (B.paused) return;
+  if (!playing) return;
   if (looping && B.currentTime * 1000 >= groups[selected].end) jump(groups[selected].start);
-  if (!A.paused) align();
+  align();
   render();
   animationFrame = requestAnimationFrame(advance);
 }
@@ -255,10 +284,7 @@ setLink("audit", data.auditFile);
 setLink("final", data.finalFile);
 if (data.finalFile) {
   $("final").textContent = (data.finalLabel || "打开成片") + " ↗";
-  $("final").onclick = () => {
-    A.pause();
-    B.pause();
-  };
+  $("final").onclick = pause;
 }
 $("case").textContent = data.caseNote || "青色标记对应换镜。切换 A 和 B 可以在同一时刻比较画面。";
 function addSource(label, source, id) {
@@ -304,8 +330,7 @@ if (data.ending) {
     });
   }
   $("compareEnding").onclick = () => {
-    B.pause();
-    A.pause();
+    pause();
     dialog.showModal();
     playEnding(true);
   };
@@ -408,36 +433,22 @@ document.addEventListener("keydown", (e) => {
     whole(B.currentTime * 1000 + (key === "arrowleft" ? -2000 : 2000), false);
   }
 });
-B.onplay = () => {
-  $("play").textContent = "暂停";
-  $("center").hidden = true;
-  animationFrame = requestAnimationFrame(advance);
-};
-B.onpause = () => {
-  cancelAnimationFrame(animationFrame);
-  A.pause();
-  $("play").textContent = "播放";
-  $("center").hidden = false;
-  render();
-};
 B.onseeked = () => {
   align();
   render();
 };
 B.onended = () => {
-  if (looping) {
-    jump(groups[selected].start);
-    play();
-  }
+  if (looping && playing) jump(groups[selected].start);
+  else pause();
 };
-B.onwaiting = () => A.pause();
-B.onplaying = () => {
-  align();
-  if (A.paused) A.play().catch(() => {});
+A.onwaiting = align;
+A.onseeked = align;
+A.oncanplay = align;
+A.onerror = unavailableA;
+B.onerror = () => {
+  pause();
+  notify("请检查 B 版文件 " + data.bFile);
 };
-A.onloadedmetadata = align;
-A.onerror = () => notify("请检查 A 版文件 " + data.aFile);
-B.onerror = () => notify("请检查 B 版文件 " + data.bFile);
 A.muted = true;
 A.src = data.aFile;
 if (data.poster) B.poster = data.poster;
