@@ -184,6 +184,10 @@ test("同一素材连续分割不构成换镜，不改变镜长统计", () => {
     last,
   ];
   expect(endingEvidence(normalize(timeline))).toMatchObject({ beatMs: 5000 });
+  main.clips[1].inMs = 999;
+  expect(endingEvidence(normalize(timeline))).toMatchObject({ beatMs: 5001 });
+  main.clips[1].inMs = 1001;
+  expect(endingEvidence(normalize(timeline))).toMatchObject({ beatMs: 4999 });
   main.clips[1].inMs = 1200;
   expect(endingEvidence(normalize(timeline))).toMatchObject({ beatMs: 2400 });
 });

@@ -3,6 +3,7 @@ import {
   clipLength,
   mainTrack,
   MAX_IMAGE_MS,
+  sourceTimesJoin,
   timelineEnd,
 } from "@/components/timeline-editor/model";
 import type { EditorClip, ClipMedia, EditorTimeline } from "@/components/timeline-editor/types";
@@ -34,6 +35,15 @@ type CutClipHost = {
   mixedAudio?: boolean;
   /** 最近一次按原声配画时采用的依据。 */
   pictureDecision?: PictureDecision;
+  /** 采用局部衔接试剪时记录的原镜号与取舍。 */
+  orderDecision?: {
+    /** 按试剪顺序排列的原镜号。 */
+    sequence: string;
+    /** 选择该衔接的原因。 */
+    reason: string;
+    /** 这次取舍适用的情境。 */
+    condition: string;
+  };
   /** 该原声与指定视频的烧录字幕共用源时码，包含同序代理。 */
   burnedSubtitleSourceId?: string;
   /** 独立字幕在配音素材中对应的原始区间，切分后保留以供复核。 */
@@ -72,7 +82,7 @@ export function visualCuts(timeline: EditorTimeline) {
         ? before?.followNodeId === after?.followNodeId
         : before?.assetId && before.assetId === after?.assetId;
     if (!same || previous.type !== clip.type) return true;
-    return clip.type !== "image" && previous.outMs !== clip.inMs;
+    return clip.type !== "image" && !sourceTimesJoin(previous, clip);
   });
 }
 
@@ -91,6 +101,17 @@ export function cutRatio({ ratio }: EditorTimeline) {
 
 function adoptedCutOutput(source?: CanvasNodeData) {
   if (source) return readOutputs(source).find((item) => item.id === activeOutputIdOf(source));
+}
+
+/** 跟随节点的画面只对当前采用版本请求预览，音轨始终使用原地址。 */
+export function cutPreviewAssetId(
+  clip: EditorClip,
+  sourceOf: (id: string) => CanvasNodeData | undefined,
+) {
+  if (clip.type !== "video") return;
+  const host = cutClipHost(clip);
+  if (host?.followNodeId) return adoptedCutOutput(sourceOf(host.followNodeId))?.assetId;
+  return host?.src ? host.assetId : undefined;
 }
 
 export function resolveCutExportTimeline(

@@ -468,7 +468,7 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
-// 旧版 ffmpeg（如 alpine 的 6.x）不认识 -/filter_complex：应自动退回带内联滤镜图的 -filter_complex，合成结果不变。
+// 旧版 ffmpeg 不认识 -/filter_complex 时应退回 -filter_complex_script，合成结果不变。
 func TestComposeTimeline_FallsBackToFilterComplexScript(t *testing.T) {
 	needFFmpeg(t)
 	wrapper, err := os.Executable()

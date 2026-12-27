@@ -90,12 +90,20 @@ test("工作室遇到旧草稿缺素材、损坏的方案或字幕超过原声�
     <>
       <ReeditReview manifest={manifest} assets={[]} locked={false} onChange={fail} />
       <ReeditReview
-        manifest={{ ...manifest, segments: [] }}
+        manifest={{ ...manifest, sourceFrameRate: 30, segments: [] }}
         assets={assets}
         locked={false}
         onChange={fail}
       />
       <ReeditReview manifest={partial} assets={assets} locked={false} onChange={fail} />
+      <ReeditReview
+        manifest={
+          { ...manifest, sourceFrameRate: 30, segments: [null] } as unknown as ReeditManifest
+        }
+        assets={assets}
+        locked={false}
+        onChange={fail}
+      />
     </>,
   );
   try {

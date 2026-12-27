@@ -27,12 +27,18 @@ export function ReeditReview({
   const [error, setError] = useState("");
   const review = useMemo(() => {
     try {
-      return { issues: inspectCaptionSync(reeditManifestToTimeline(manifest, assets)) };
+      const timeline = reeditManifestToTimeline(manifest, assets);
+      const duration = assets.find((asset) => asset.id === manifest.sourceAssetId)?.durationMs;
+      return {
+        issues: inspectCaptionSync(timeline),
+        frameReview: inspectReeditFrameAlignment(manifest, duration),
+        duration,
+      };
     } catch (e) {
       return { error: e instanceof Error ? e.message : "无法读取重剪方案" };
     }
   }, [manifest, assets]);
-  const frameReview = useMemo(() => inspectReeditFrameAlignment(manifest), [manifest]);
+  const { frameReview } = review;
   if (!review.issues)
     return (
       <p role="alert" className="text-destructive text-sm">
@@ -54,7 +60,7 @@ export function ReeditReview({
   };
   const alignFrames = () => {
     if (locked || !frameReview?.issues.length) return;
-    const next = alignReeditManifestToFrames(manifest);
+    const next = alignReeditManifestToFrames(manifest, review.duration);
     const problem = validateReeditManifest(next);
     setError(problem ?? "");
     if (!problem) onChange(next);
@@ -87,7 +93,7 @@ export function ReeditReview({
           </p>
           <p className="text-muted-foreground text-xs">
             源片帧率 {frameReview.frameRate}{" "}
-            fps。当前导出可能在切点多留或跳过一帧，修正只会移动源片入点并保持镜头时长与声音时钟不变。
+            fps。修正会平移画面入点和出点，保留镜头时长、声音和字幕时码。
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button

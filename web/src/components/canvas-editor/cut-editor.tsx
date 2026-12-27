@@ -1,5 +1,4 @@
 import { useNodesData, useStore } from "@xyflow/react";
-import { Download, Loader2 } from "lucide-react";
 import {
   createContext,
   lazy,
@@ -16,7 +15,7 @@ import { emptyTimeline } from "@/components/timeline-editor/model";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CanvasNode } from "@/types";
-import { cutSummary } from "@/utils/canvas/cut-timeline";
+import { CutExportActions } from "./cut-export-actions";
 import { useCanvasReadOnly } from "@/utils/canvas/read-only";
 import { useCanvasEditor } from "./editor-api";
 import { useCutExport } from "./use-cut-export";
@@ -134,19 +133,12 @@ function CutEditor({
           <DialogTitle className="min-w-0 flex-1 truncate">{node.data.label}</DialogTitle>
           {exportCut.enabled && <CutSaveState />}
           {exportCut.enabled && (
-            <Button
-              size="sm"
-              disabled={!cutSummary(timeline).count || busy || comparing}
-              title={comparing ? "先应用提案或保留原剪" : undefined}
-              onClick={() => void exportCut.submit(timeline)}
-            >
-              {busy ? (
-                <Loader2 className="animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Download />
-              )}
-              {busy ? "正在导出…" : "导出到画布"}
-            </Button>
+            <CutExportActions
+              timeline={timeline}
+              busy={busy}
+              comparing={comparing}
+              onExport={(reduce) => void exportCut.submit(timeline, reduce)}
+            />
           )}
         </header>
         <DialogSession open={open}>

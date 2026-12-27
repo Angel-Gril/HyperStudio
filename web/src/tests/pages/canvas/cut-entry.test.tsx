@@ -21,6 +21,127 @@ async function installTimelineDom() {
   };
 }
 
+test("流畅预览对同一视频只准备一次，画布、导出与独立音轨仍引用原素材", async () => {
+  const dom = await installTimelineDom();
+  const { ReactFlowProvider } = await import("@xyflow/react");
+  const { default: CutWorkspace } = await import("@/components/canvas-editor/cut-workspace");
+  const { emptyTimeline, mainTrack } = await import("@/components/timeline-editor/model");
+  const { default: service } = await import("@/utils/requests/service");
+  const { cutExportBody } = await import("@/api/canvas/cut-export");
+  const timeline = emptyTimeline();
+  const host = { assetId: "49", src: "/files/hd.mp4", durationMs: 196000 };
+  mainTrack(timeline).clips = Array.from({ length: 49 }, (_, index) =>
+    clip("picture-" + index, {
+      startMs: index * 4000,
+      inMs: index * 4000,
+      outMs: (index + 1) * 4000,
+      host,
+    }),
+  );
+  timeline.tracks.find((t) => t.role === "voice")!.clips = [
+    clip("voice", { type: "audio", host: { ...host, sourceMedia: "video" } }),
+  ];
+  const before = structuredClone(timeline);
+  const exported = cutExportBody("cut", timeline, true);
+  const post = spyOn(service, "post").mockResolvedValue({ status: "pending" });
+  const get = spyOn(service, "get").mockResolvedValue({
+    status: "ready",
+    url: "/files/hd.mp4?v=preview",
+  });
+  const view = await dom.mount(
+    <ReactFlowProvider>
+      <CutWorkspace id="cut" timeline={timeline} active readOnly={false} />
+    </ReactFlowProvider>,
+  );
+  const toggle = () =>
+    view.container.querySelector<HTMLButtonElement>('button[aria-label="流畅预览"]');
+  const image = () =>
+    view.container.querySelector('[data-tour="preview"] video')?.getAttribute("src");
+  try {
+    expect(post).not.toHaveBeenCalled();
+    expect(image()).toBe("/files/hd.mp4");
+    expect(toggle()).not.toBeNull();
+    await dom.click(toggle());
+    const deadline = Date.now() + 5000;
+    while (image() === "/files/hd.mp4" && Date.now() < deadline) await dom.flush(40);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0]).toBe("/assets/49/edit-preview");
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(image()).toBe("/files/hd.mp4?v=preview");
+    expect(view.container.querySelector('[data-tour="preview"] audio')?.getAttribute("src")).toBe(
+      "/files/hd.mp4",
+    );
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    await dom.click(toggle());
+    expect(image()).toBe("/files/hd.mp4");
+    post.mockResolvedValueOnce({ status: "ready", url: "/files/hd.mp4?v=preview" });
+    await dom.click(toggle());
+    await dom.flush(40);
+    expect(image()).toBe("/files/hd.mp4?v=preview");
+    await dom.act(() => {
+      view.container
+        .querySelector('[data-tour="preview"] video')
+        ?.dispatchEvent(new dom.win.Event("error"));
+    });
+    expect(image()).toBe("/files/hd.mp4");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    expect(timeline).toEqual(before);
+    expect(cutExportBody("cut", timeline, true)).toEqual(exported);
+  } finally {
+    post.mockRestore();
+    get.mockRestore();
+    await view.unmount();
+    dom.restore();
+  }
+}, 15000);
+
+test("关闭流畅预览会取消等待，迟到的结果不会换掉画面，转码失败可以重试", async () => {
+  const dom = await installTimelineDom();
+  const { ReactFlowProvider } = await import("@xyflow/react");
+  const { default: CutWorkspace } = await import("@/components/canvas-editor/cut-workspace");
+  const { emptyTimeline, mainTrack } = await import("@/components/timeline-editor/model");
+  const { default: service } = await import("@/utils/requests/service");
+  const timeline = emptyTimeline();
+  mainTrack(timeline).clips = [clip("picture", { host: { assetId: "8", src: "/files/main.mp4" } })];
+  let finish!: (value: unknown) => void;
+  const late = new Promise<unknown>((resolve) => {
+    finish = resolve;
+  });
+  const ready = { status: "ready", url: "/files/main.mp4?v=preview" };
+  const post = spyOn(service, "post")
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce({ status: "failed" })
+    .mockResolvedValue(ready);
+  const view = await dom.mount(
+    <ReactFlowProvider>
+      <CutWorkspace id="cut" timeline={timeline} active readOnly={false} />
+    </ReactFlowProvider>,
+  );
+  const button = () =>
+    view.container.querySelector<HTMLButtonElement>('button[aria-label="流畅预览"]');
+  const src = () =>
+    view.container.querySelector('[data-tour="preview"] video')?.getAttribute("src");
+  try {
+    expect(button()).not.toBeNull();
+    await dom.click(button());
+    await dom.click(button());
+    expect(post.mock.calls[0][2]?.signal?.aborted).toBe(true);
+    await dom.act(async () => finish(ready));
+    expect(src()).toBe("/files/main.mp4");
+    await dom.click(button());
+    await dom.flush(25);
+    expect(button()?.getAttribute("aria-pressed")).toBe("false");
+    expect(src()).toBe("/files/main.mp4");
+    await dom.click(button());
+    await dom.flush(25);
+    expect(src()).toBe(ready.url);
+  } finally {
+    post.mockRestore();
+    await view.unmount();
+    dom.restore();
+  }
+}, 15000);
+
 test("纯音频草稿从节点直接进入时间线，返回后显示原时长", async () => {
   const dom = await installTimelineDom();
   try {
@@ -61,6 +182,7 @@ test("纯音频草稿从节点直接进入时间线，返回后显示原时长",
       const deadline = Date.now() + 3000;
       while (!body.textContent.includes("已连接素材") && Date.now() < deadline) await dom.flush(25);
       expect(body.querySelector("[data-cut-editor]")?.textContent).toContain("已连接素材");
+      expect(body.querySelector('button[aria-label="流畅预览"]')).toBeNull();
       await dom.act(async () => showCard(false));
       expect(view.container.textContent).not.toContain("进入剪辑台");
       expect(body.querySelector("[data-cut-editor]")?.textContent).toContain("已连接素材");
@@ -840,6 +962,91 @@ test("从字幕时码差异定位原镜，按原声回看 B，应用和撤销时
     dom.restore();
   }
 });
+
+test("衔接试排只换选中的一组，换组清除旧预览和取舍，采用可撤销", async () => {
+  const dom = await installTimelineDom();
+  dom.win.HTMLMediaElement.prototype.play = () => Promise.resolve();
+  const { ReactFlowProvider, useNodesData } = await import("@xyflow/react");
+  const { default: CutWorkspace } = await import("@/components/canvas-editor/cut-workspace");
+  const { emptyTimeline, mainTrack, textClip } = await import("@/components/timeline-editor/model");
+  const initial = emptyTimeline();
+  mainTrack(initial).clips = [1, 0, 2, 4, 3].map((n, i) =>
+    clip("shot" + n, {
+      startMs: i * 1000,
+      inMs: n * 1000,
+      outMs: (n + 1) * 1000,
+      muted: true,
+      ref: null,
+      host: { assetId: "4", durationMs: 5000, src: "/clip.mp4", label: "镜头" + n },
+    }),
+  );
+  const cue = textClip(0);
+  cue.text = { ...cue.text!, text: "屋檐下传来响动", style: "subtitle" };
+  initial.tracks[0].clips = [cue];
+  const node: CanvasNode = {
+    id: "cut",
+    type: "canvas",
+    position: { x: 0, y: 0 },
+    data: { kind: "cut", label: "剪辑", timeline: initial },
+  };
+  let timeline = initial;
+  function Scene() {
+    const current = useNodesData<CanvasNode>(node.id)?.data.timeline ?? initial;
+    useEffect(() => {
+      timeline = current;
+    }, [current]);
+    return <CutWorkspace id={node.id} timeline={current} active readOnly={false} />;
+  }
+  const view = await dom.mount(
+    <ReactFlowProvider defaultNodes={[node]}>
+      <Scene />
+    </ReactFlowProvider>,
+  );
+  const button = (label: string) =>
+    [...view.container.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === label || b.textContent === label,
+    );
+  const field = () => view.container.querySelector<HTMLInputElement>('[aria-label="本片取舍"]')!;
+  try {
+    await dom.click(button("剪法对照"));
+    await dom.click(button("镜头衔接"));
+    const panel = () => view.container.querySelector('section[aria-label="剪法对照"]')!;
+    expect(panel().textContent).toContain("2 → 1");
+    expect(panel().textContent).toContain("屋檐下传来响动");
+    await dom.type(field(), "让动作连起来");
+    await dom.click(button("回看提案 B"));
+    expect(button("应用 B")?.disabled).toBe(false);
+    expect(timeline).toEqual(initial);
+    const select = panel().querySelector<HTMLSelectElement>('[aria-label="衔接区间"]')!;
+    expect(select.options).toHaveLength(2);
+    await dom.act(async () => {
+      select.selectedIndex = 1;
+      select.dispatchEvent(new dom.win.Event("change", { bubbles: true }));
+    });
+    expect(button("应用 B")?.disabled).toBe(true);
+    expect(field().value).toBe("");
+    expect(panel().textContent).toContain("5 → 4");
+    expect(panel().textContent).not.toContain("屋檐下传来响动");
+    await dom.type(field(), "追随视线");
+    await dom.click(button("回看提案 B"));
+    await dom.click(button("应用 B"));
+    expect(mainTrack(timeline).clips.map((c) => c.id)).toEqual([
+      "shot1",
+      "shot0",
+      "shot2",
+      "shot3",
+      "shot4",
+    ]);
+    expect(mainTrack(timeline).clips[3].host).toMatchObject({
+      orderDecision: { reason: "追随视线", sequence: "5 → 4" },
+    });
+    await dom.click(button("撤销"));
+    expect(timeline).toEqual(initial);
+  } finally {
+    await view.unmount();
+    dom.restore();
+  }
+}, 15_000);
 
 test("剪辑台收到远端时间线后，旧的撤销快照不能覆盖远端改动", async () => {
   const dom = await installTimelineDom();

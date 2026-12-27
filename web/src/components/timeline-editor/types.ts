@@ -283,6 +283,10 @@ export interface TimelinePanelProps {
 
 /** 编辑器外壳（素材面板 + 预览 + 属性 + 时间线）的属性 */
 export interface TimelineEditorProps {
+  /** 只替换播放器的素材地址，轨道操作及检查器继续解析原素材。 */
+  resolvePreview?: TimelineEditorHost["resolve"];
+  /** 宿主提供的预览选项，在对照回放时也可切换。 */
+  previewControl?: ReactNode;
   /** 宿主对照模式复用同一播放头和时间线，面板占用素材栏。 */
   comparisonPanel?: (player: PlayerHandle, selectedId: string | null) => ReactNode;
   /** 当前时间线（受控） */

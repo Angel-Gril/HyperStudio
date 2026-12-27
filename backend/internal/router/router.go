@@ -321,6 +321,8 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		auth.DELETE("/assets/:id", h.Asset.Delete)
 		auth.GET("/assets/:id", h.Asset.Get)
 		auth.GET("/assets/:id/download", h.Asset.Download)
+		auth.POST("/assets/:id/edit-preview", h.Asset.EditPreview)
+		auth.GET("/assets/:id/edit-preview", h.Asset.EditPreview)
 
 		// 资产库：文件夹与库条目的 id 是十六进制串；POST /asset-folders、新增归属返回 201，已在库里返回 200
 		auth.GET("/asset-folders", h.AssetLibrary.ListFolders)

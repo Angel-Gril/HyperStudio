@@ -39,6 +39,8 @@ type graphSpec struct {
 	assPath string
 	// spec 输出规格（已补默认值），帧率和画质用它
 	spec ComposeSpec
+	// cadence 在叠加画面之后、烧入字幕之前执行，空值保留原来的固定帧率导出。
+	cadence string
 }
 
 // secs 毫秒转成 ffmpeg 用的秒，如 1500 → "1.500"。
@@ -103,10 +105,18 @@ func (g graphSpec) videoLines() ([]string, string) {
 			last, i, x, y, secs(o.c.StartMS), secs(o.c.StartMS+o.lenMS), i))
 		last = fmt.Sprintf("v%d", i)
 	}
+	if g.cadence != "" {
+		lines = append(lines, fmt.Sprintf("[%s]%s[vcadence]", last, g.cadence))
+		last = "vcadence"
+	}
 	if g.assPath != "" {
 		// 先消除拼接点的毫秒取整误差。ASS 把浮点秒截成整数毫秒，恰在边界的帧
 		// 可能被当作前一毫秒。仅在查字幕时加一微秒，烧录后恢复原帧时钟。
-		lines = append(lines, fmt.Sprintf("[%s]fps=%d,settb=AVTB,setpts=PTS+1,ass=filename='%s',setpts=PTS-1[vsub]", last, g.spec.FPS, escapeQuoted(g.assPath)))
+		clock := ""
+		if g.cadence == "" {
+			clock = fmt.Sprintf("fps=%d,", g.spec.FPS)
+		}
+		lines = append(lines, fmt.Sprintf("[%s]%ssettb=AVTB,setpts=PTS+1,ass=filename='%s',setpts=PTS-1[vsub]", last, clock, escapeQuoted(g.assPath)))
 		last = "vsub"
 	}
 	return lines, last

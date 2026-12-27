@@ -521,6 +521,17 @@
   outline-offset: 4px;
 }
 
+/* 全屏剪辑台本身已遮住画布。避免循环合成底图和滚动轨道背后的模糊层。 */
+[data-slot="dialog-overlay"]:has(~ [data-cut-editor]),
+[data-cut-editor],
+[data-cut-editor] [data-tour="tracks"] .backdrop-blur-xl {
+  backdrop-filter: none;
+}
+
+[data-cut-editor] [data-tour="tracks"] .backdrop-blur-xl {
+  background-color: var(--background);
+}
+
 /* 节点选中时：xyflow 给外层加的焦点框和阴影去掉，选中态由节点自己的描边表达 */
 .react-flow__node:focus-visible,
 .react-flow__node.selected {

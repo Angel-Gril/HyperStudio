@@ -6,7 +6,7 @@ import { exportCanvasCut, getCutExport } from "@/api/canvas/cut-export";
 import type { EditorTimeline } from "@/components/timeline-editor/types";
 import type { CanvasEdge, FlowNode } from "@/types";
 import { CanvasIdContext } from "@/utils/canvas/canvas-id";
-import { placeCutExport } from "@/utils/canvas/cut-export";
+import { cutExportMessage, placeCutExport } from "@/utils/canvas/cut-export";
 import { resolveCutExportTimeline } from "@/utils/canvas/cut-timeline";
 import { isGroupNode } from "@/utils/canvas/group";
 import { ApiError } from "@/utils/requests/request";
@@ -59,7 +59,13 @@ export function useCutExport(nodeId: string, readOnly: boolean) {
           if (controller.signal.aborted) return;
           const source = getNode(nodeId);
           if (source && !isGroupNode(source)) {
-            const { node, edge, output } = placeCutExport(source, getNodes(), asset, job);
+            const { node, edge, output } = placeCutExport(
+              source,
+              getNodes(),
+              asset,
+              job,
+              result.cadence,
+            );
             setNodes((nodes) => {
               const updated = nodes.map((item) =>
                 item.id === nodeId && !isGroupNode(item)
@@ -71,7 +77,7 @@ export function useCutExport(nodeId: string, readOnly: boolean) {
             setEdges((edges) =>
               edges.some((item) => item.id === edge.id) ? edges : [...edges, edge],
             );
-            toast.success("成片已导出到画布");
+            toast.success(cutExportMessage(result.cadence));
           }
           finish();
           return;
@@ -93,7 +99,7 @@ export function useCutExport(nodeId: string, readOnly: boolean) {
     };
   }, [canvasId, job, key, nodeId, readOnly, getNode, getNodes, setNodes, setEdges]);
 
-  const submit = async (timeline: EditorTimeline) => {
+  const submit = async (timeline: EditorTimeline, reduceRepeats = false) => {
     if (!canvasId || !key || readOnly || job || pending.current) return;
     const sources = new Set(
       getEdges()
@@ -111,7 +117,7 @@ export function useCutExport(nodeId: string, readOnly: boolean) {
     pending.current = true;
     setSubmitting(true);
     try {
-      const id = await exportCanvasCut(canvasId, nodeId, resolved);
+      const id = await exportCanvasCut(canvasId, nodeId, resolved, reduceRepeats);
       rememberJob(key, id);
       setJob(id);
     } catch {

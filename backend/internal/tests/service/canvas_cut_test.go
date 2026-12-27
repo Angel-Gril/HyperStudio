@@ -28,15 +28,59 @@ func (c cutCanvases) GetByID(context.Context, uint64, uint64) (*model.CanvasProj
 }
 
 type cutQueue struct {
-	submitted bool
-	ratio     string
-	tracks    json.RawMessage
+	submitted     bool
+	ratio         string
+	tracks        json.RawMessage
+	reduceRepeats bool
 }
 
-func (q *cutQueue) SubmitCutExport(_ context.Context, user, canvas uint64, node, ratio string, tracks json.RawMessage) (string, error) {
-	q.submitted = user == 1 && canvas == 3 && node == "cut"
-	q.ratio, q.tracks = ratio, tracks
+func (q *cutQueue) SubmitCutExport(_ context.Context, user, canvas uint64, req model.CanvasCutExportReq) (string, error) {
+	q.submitted = user == 1 && canvas == 3 && req.NodeID == "cut"
+	q.ratio, q.tracks, q.reduceRepeats = req.Ratio, req.Tracks, req.ReduceRepeats
 	return "21", nil
+}
+
+type cadenceProbe struct{ ratioProbe }
+
+func (c *cadenceProbe) ComposeTimelineWithCadence(_ context.Context, plan videoframe.ComposePlan, ratio, _ string) (videoframe.CadenceReport, error) {
+	c.got = ratio
+	if len(plan.Main) != 1 || plan.Main[0].OutMS != 1000 {
+		return videoframe.CadenceReport{}, errors.New("错误的主轨时长")
+	}
+	return videoframe.CadenceReport{AdjustedClips: 1, RemovedFrames: 5}, nil
+}
+
+type cadenceStore struct{ cutMediaStore }
+
+func (s *cadenceStore) PrepareDramaVideo(context.Context, uint64, string) (*model.Asset, error) {
+	return &model.Asset{ID: 99, UserID: 1, Kind: "video"}, nil
+}
+
+func TestCanvasCutCadenceOptIn(t *testing.T) {
+	store := &cadenceStore{cutMediaStore: cutMediaStore{video: true, audio: filepath.Join(t.TempDir(), "clip.mp4")}}
+	if err := os.WriteFile(store.audio, []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	probe := &cadenceProbe{}
+	svc := service.NewCanvasCutService(cutCanvases{}, store, store, probe)
+	q := &cutQueue{}
+	tracks := json.RawMessage(`[{"id":"main","kind":"main","clips":[{"id":"v","kind":"asset","media":"video","asset_id":42,"out_ms":1000,"volume":100}]}]`)
+	req := model.CanvasCutExportReq{NodeID: "cut", Tracks: tracks, ReduceRepeats: true}
+	if _, err := svc.Submit(t.Context(), q, 1, 3, req); err != nil || !q.reduceRepeats || !q.submitted {
+		t.Fatalf("未保存重帧选项 %v %v", q, err)
+	}
+	req.Tracks = q.tracks
+	status, err := svc.RenderQueuedCut(t.Context(), model.StudioRenderResult{UserID: 1}, req)
+	if err != nil || status.AssetID != "99" || status.Cadence == nil || status.Cadence.AdjustedClips != 1 || status.Cadence.RemovedFrames != 5 || probe.got != "16:9" {
+		t.Fatalf("未返回校正统计 %v %v", status, err)
+	}
+	req.ReduceRepeats = false
+	if _, err = svc.Submit(t.Context(), q, 1, 3, req); err != nil || q.reduceRepeats {
+		t.Fatalf("普通导出误开启 %v", err)
+	}
+	if _, err = svc.RenderQueuedCut(t.Context(), model.StudioRenderResult{UserID: 1}, req); err == nil || err.Error() != "记录画幅后停止" {
+		t.Fatalf("普通导出路径改变 %v", err)
+	}
 }
 func (q *cutQueue) CutExportStatus(context.Context, uint64, uint64, string) (*model.CanvasCutExportStatus, error) {
 	return nil, nil

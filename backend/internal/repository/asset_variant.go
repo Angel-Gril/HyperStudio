@@ -34,12 +34,19 @@ func (r *AssetVariantRepository) CreatePending(ctx context.Context, v *model.Ass
 			return err
 		}
 		if v.ID == 0 {
-			if err := tx.Where("asset_id = ? AND variant = ?", v.AssetID, v.Variant).First(v).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("asset_id = ? AND variant = ?", v.AssetID, v.Variant).First(v).Error; err != nil {
 				return translate(err)
 			}
 		}
 		if v.Status != model.AssetVariantPending && v.Status != model.AssetVariantFailed {
 			return nil
+		}
+		// 手动重试后，轮询只能看见本次排队状态。入队失败时事务会恢复失败信息。
+		if v.Status == model.AssetVariantFailed {
+			v.Status, v.LastError, v.NextAttempt = model.AssetVariantPending, "", nil
+			if err := tx.Model(v).Select("Status", "LastError", "NextAttempt").Updates(v).Error; err != nil {
+				return err
+			}
 		}
 		conn, ok := tx.Statement.ConnPool.(*sql.Tx)
 		if !ok || enqueue == nil {

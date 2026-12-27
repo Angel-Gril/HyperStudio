@@ -345,6 +345,49 @@ func TestAssetHandler_Upload(t *testing.T) {
 	})
 }
 
+type editPreviewScheduler struct {
+	service.AssetVariantScheduler
+}
+
+func (editPreviewScheduler) PreviewStatus(_ context.Context, _ *model.Asset, prepare bool) (string, error) {
+	if prepare {
+		return "pending", nil
+	}
+	return "ready", nil
+}
+
+func TestAssetHandler_EditPreview(t *testing.T) {
+	repo := &fakeAssetHandlerRepo{rows: map[uint64]*model.Asset{9: {ID: 9, UserID: 1, Kind: "video", StorageKey: "u1/movie.mp4"}}}
+	svc := service.NewAssetService(repo, handlerRegistry{}, config.Storage{})
+	svc.SetVariantScheduler(editPreviewScheduler{})
+	h := NewAssetHandler(svc)
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set(middleware.CtxUserIDKey, uint(1)) })
+	r.POST("/assets/:id/edit-preview", h.EditPreview)
+	r.GET("/assets/:id/edit-preview", h.EditPreview)
+	for _, tc := range []struct {
+		method, id   string
+		status, code int
+		state, url   string
+	}{
+		{"POST", "9", 200, 0, "pending", ""},
+		{"GET", "9", 200, 0, "ready", "/files/u1/movie.mp4?v=preview"},
+		{"POST", "x", 400, 10001, "", ""},
+		{"GET", "7", 404, 40007, "", ""},
+	} {
+		w, resp := doAssetRequest(t, r, tc.method, "/assets/"+tc.id+"/edit-preview", nil, "")
+		if w.Code != tc.status || resp.Code != tc.code {
+			t.Fatalf("%v: %s", tc, w.Body.String())
+		}
+		if tc.code == 0 {
+			var got model.EditPreviewView
+			if err := json.Unmarshal(resp.Data, &got); err != nil || got.Status != tc.state || got.URL != tc.url {
+				t.Fatalf("%v: %s", tc, w.Body.String())
+			}
+		}
+	}
+}
+
 func TestAssetHandler_Get(t *testing.T) {
 	env := newAssetTestEnv(t, 1<<20)
 	env.repo.rows[9] = &model.Asset{ID: 9, UserID: 1, Kind: "image", StorageKey: "u1/202609/a.png", MimeType: "image/png", ByteSize: 5, Width: 3, Height: 4, FileName: "a.png"}

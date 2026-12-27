@@ -2,6 +2,7 @@ import type { PictureDecision } from "./cut-picture";
 import type { AssetDto } from "@/api/asset/type";
 import {
   emptyTimeline,
+  MAX_FADE_MS,
   MIN_CLIP_MS,
   normalize,
   textClip,
@@ -21,6 +22,9 @@ export type ReeditSegment = {
   sourceStartMs: number;
   /** 段在源片中的出点。 */
   sourceEndMs: number;
+  /** 画面段内的淡入和淡出长度，单位毫秒，缺省为零。 */
+  fadeInMs?: number;
+  fadeOutMs?: number;
   /** 这段画面承担的叙事功能。 */
   purpose: string;
   /** 与该镜交叠的旁白区间及配画依据，均使用成片时钟。 */
@@ -108,6 +112,7 @@ const isAssetId = (value: unknown): value is string =>
   typeof value === "string" && /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value));
 const isRange = (start: number, end: number) =>
   isInteger(start) && isInteger(end) && start >= 0 && end - start >= MIN_CLIP_MS;
+const isFade = (ms: unknown) => isInteger(ms) && ms >= 0 && ms <= MAX_FADE_MS;
 
 function validateAudio(audio: ReeditAudio, targetMs: number): string | null {
   if (!isRecord(audio)) return "重剪声音区间无效";
@@ -198,15 +203,22 @@ function frameBoundaryMs(frame: number, frameRate: number) {
 }
 
 /** 检查重剪镜头入点是否落在源片帧时钟之间，不声明帧率时不做猜测。 */
-export function inspectReeditFrameAlignment(manifest: ReeditManifest): ReeditFrameAlignment | null {
+export function inspectReeditFrameAlignment(
+  manifest: ReeditManifest,
+  assetDurationMs?: number | null,
+): ReeditFrameAlignment | null {
   const frameRate = manifest.sourceFrameRate;
   if (!frameRate) return null;
+  const limit = Math.min(manifest.sourceDurationMs, assetDurationMs ?? manifest.sourceDurationMs);
+  if (manifest.segments.some((segment) => segment.sourceEndMs > limit)) return null;
   const issues = manifest.segments.flatMap((segment) => {
     const length = segment.sourceEndMs - segment.sourceStartMs;
-    const maxStartMs = manifest.sourceDurationMs - length;
     const requestedFrame = Math.round((segment.sourceStartMs * frameRate) / 1000);
-    const maxFrame = Math.floor((maxStartMs * frameRate) / 1000);
-    const frame = Math.min(Math.max(requestedFrame, 0), maxFrame);
+    /** 以写入工程的整数毫秒检查出点。将取整后的时码反算帧号再向下取整会多退一帧。 */
+    const frame =
+      frameBoundaryMs(requestedFrame, frameRate) + length > limit
+        ? requestedFrame - 1
+        : requestedFrame;
     const alignedMs = frameBoundaryMs(frame, frameRate);
     if (alignedMs === segment.sourceStartMs) return [];
     return [
@@ -223,8 +235,11 @@ export function inspectReeditFrameAlignment(manifest: ReeditManifest): ReeditFra
 }
 
 /** 将重剪入点移到最近的源片帧前边界，并保持每个镜头原有时长。 */
-export function alignReeditManifestToFrames(manifest: ReeditManifest): ReeditManifest {
-  const report = inspectReeditFrameAlignment(manifest);
+export function alignReeditManifestToFrames(
+  manifest: ReeditManifest,
+  assetDurationMs?: number | null,
+): ReeditManifest {
+  const report = inspectReeditFrameAlignment(manifest, assetDurationMs);
   if (!report?.issues.length) return manifest;
   const issues = new Map(report.issues.map((issue) => [issue.segmentId, issue]));
   return {
@@ -269,6 +284,13 @@ function validateSegments(
         segment.sourceEndMs - segment.sourceStartMs
     )
       return "重剪镜头的时间线区间不连续或源片区间不匹配";
+    const { fadeInMs = 0, fadeOutMs = 0 } = segment;
+    if (
+      !isFade(fadeInMs) ||
+      !isFade(fadeOutMs) ||
+      fadeInMs + fadeOutMs > segment.timelineEndMs - segment.timelineStartMs
+    )
+      return "重剪镜头的淡入淡出应各在 0–3000 毫秒内，合计不能超过镜头时长";
     if (typeof segment.purpose !== "string" || !segment.purpose.trim())
       return "重剪镜头缺少画面功能";
     at = segment.timelineEndMs;
@@ -395,6 +417,8 @@ export function reeditManifestToTimeline(
       startMs: segment.timelineStartMs,
       inMs: segment.sourceStartMs,
       outMs: segment.sourceEndMs,
+      fadeInMs: segment.fadeInMs ?? 0,
+      fadeOutMs: segment.fadeOutMs ?? 0,
       muted: true,
       host: {
         ...cutClipHost(clip)!,

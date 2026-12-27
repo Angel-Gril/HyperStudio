@@ -2,7 +2,6 @@ package handler_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,12 +23,18 @@ func (cutHandlerService) Submit(_ context.Context, _ service.CanvasCutQueue, use
 	if user != 1 || id != 3 || req.NodeID != "cut" {
 		return "", errcode.ErrCanvasNotFound
 	}
+	if req.ReduceRepeats {
+		return "23", nil
+	}
 	return "21", nil
 }
-func (cutHandlerService) SubmitCutExport(context.Context, uint64, uint64, string, string, json.RawMessage) (string, error) {
+func (cutHandlerService) SubmitCutExport(context.Context, uint64, uint64, model.CanvasCutExportReq) (string, error) {
 	return "", nil
 }
 func (cutHandlerService) CutExportStatus(_ context.Context, user, id uint64, job string) (*model.CanvasCutExportStatus, error) {
+	if user == 1 && id == 3 && job == "23" {
+		return &model.CanvasCutExportStatus{Status: "succeeded", AssetID: "101", Cadence: &model.CanvasCutCadence{AdjustedClips: 2, RemovedFrames: 10}}, nil
+	}
 	if user != 1 || id != 3 || job != "21" {
 		return nil, errcode.ErrCanvasNotFound
 	}
@@ -49,6 +54,9 @@ func TestCanvasCutHandler(t *testing.T) {
 		result             string
 	}{
 		{http.MethodPost, path, `{"node_id":"cut","tracks":[]}`, http.StatusAccepted, `"job_id":"21"`},
+		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"reduce_repeats":true}`, http.StatusAccepted, `"job_id":"23"`},
+		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"reduce_repeats":"true"}`, http.StatusBadRequest, `"code":10001`},
+		{http.MethodGet, path + "/23", "", http.StatusOK, `"cadence":{"adjusted_clips":2,"removed_frames":10}`},
 		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"9:16"}`, http.StatusAccepted, `"job_id":"21"`},
 		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"1:1"}`, http.StatusAccepted, `"job_id":"21"`},
 		{http.MethodPost, path, `{"node_id":"cut","tracks":[],"ratio":"1:99999"}`, http.StatusBadRequest, `"code":10001`},

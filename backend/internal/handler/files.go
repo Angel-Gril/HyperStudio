@@ -20,7 +20,7 @@ import (
 // FileResolver 决定一个对象 key 怎么提供给浏览器，由 service.AssetService 实现。
 type FileResolver interface {
 	ResolveFile(ctx context.Context, key string) (*service.FileTarget, error)
-	// ResolveVariant 解析素材变体（?v=thumb|poster）：有处理服务时跳转到处理地址，否则缩略图回退原图、封面 404。
+	// ResolveVariant 解析素材变体（?v=thumb|poster|preview），剪辑预览只提供已就绪的视频。
 	ResolveVariant(ctx context.Context, key, variant string) (*service.FileTarget, error)
 }
 
@@ -36,7 +36,7 @@ func NewFilesHandler(res FileResolver) gin.HandlerFunc {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
-		// 带 v 参数是请求缩略图 / 封面：不带就是原文件，行为和以前完全一致
+		// 带 v 参数按变体读取，不带则直接读取原文件。
 		var (
 			target *service.FileTarget
 			err    error

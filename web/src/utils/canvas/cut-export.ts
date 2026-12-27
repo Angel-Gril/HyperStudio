@@ -1,10 +1,19 @@
 import type { AssetDto } from "@/api/asset/type";
+import type { CutCadence } from "@/api/canvas/cut-export";
 import { ANIMATED_EDGE_OPTIONS } from "@/constants/canvas";
 import type { CanvasEdge, CanvasNode, CanvasNodeData, FlowNode } from "@/types";
 import { planAssetNodes } from "./asset-nodes";
 import { nodeFrameSize } from "./node-frame";
 import { newNodeLabel } from "./node-label";
 import { placeBeside } from "./place-beside";
+
+/** 没有检测记录时只提示完成，不把缺失数据当作没有重复。 */
+export function cutExportMessage(result?: CutCadence) {
+  if (!result) return "成片已导出到画布";
+  return result.removedFrames > 0
+    ? `成片已导出到画布，${result.adjustedClips} 个镜头共减少 ${result.removedFrames} 帧`
+    : "成片已导出到画布，未发现可安全减少的规律重帧";
+}
 
 /** 导出文件同步为剪辑节点的当前视频输出。 */
 export function cutOutput({
@@ -21,12 +30,13 @@ export function placeCutExport(
   nodes: FlowNode[],
   asset: AssetDto,
   jobId: string,
+  cadence?: CutCadence,
 ): { node: CanvasNode; edge: CanvasEdge; output: ReturnType<typeof cutOutput> } {
   const size = nodeFrameSize(asset.width && asset.height ? asset.width / asset.height : 16 / 9);
   const position = placeBeside({ source, nodes, size });
   const [node] = planAssetNodes([asset], position, [], () => `cut-export-${jobId}`);
   node.data.label = newNodeLabel(
-    `${source.data.label} · 成片`,
+    `${source.data.label} · ${cadence?.removedFrames ? "重帧校正版" : "成片"}`,
     nodes.map((item) => item.data.label),
   );
   return {

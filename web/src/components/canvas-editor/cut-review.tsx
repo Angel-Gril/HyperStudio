@@ -11,7 +11,8 @@ import type { CanvasMedia } from "@/pages/drama/workspace/final/host";
 import { Segmented } from "@/components/timeline-editor";
 import type { useCutReference } from "./cut-reference-media";
 
-export type ReviewMode = "ending" | "picture" | "sound";
+/** 剪法对照的当前问题。 */
+export type ReviewMode = "ending" | "picture" | "sound" | "order";
 
 /** 对照只把草案交给播放器。确认时才交给画布的编辑历史。 */
 export interface ComparisonProps {
@@ -40,7 +41,7 @@ export interface ComparisonProps {
 }
 
 export interface ReviewProps extends ComparisonProps {
-  /** 两种试剪共用已检查的参考素材与排除项。 */
+  /** 试剪共用已检查的参考素材与排除项。 */
   reference: ReturnType<typeof useCutReference>;
   /** 当前对照问题。 */
   mode: ReviewMode;
@@ -92,7 +93,11 @@ export function useCutReview({ preview, onPreview, player }: ComparisonProps) {
       </label>
     </>
   );
-  return { reason, condition, referencePlayer, stop, reset, notes };
+  function clearNotes() {
+    setReason("");
+    setCondition("");
+  }
+  return { reason, condition, referencePlayer, stop, reset, notes, clearNotes };
 }
 
 /** A、B 回放共用同一范围，离开面板时撤销自动停播订阅。 */
@@ -118,6 +123,7 @@ export function CutReview({
 }) {
   const { player, preview, onPreview, onApply, onClose, readOnly } = props;
   const { stop, notes } = review;
+  const emptyOrder = props.mode === "order" && !candidate;
   const off = useRef<(() => void) | null>(null);
   const cancel = () => {
     off.current?.();
@@ -174,6 +180,7 @@ export function CutReview({
             options={[
               { value: "sound", label: "原声上轨" },
               { value: "picture", label: "配音配画" },
+              { value: "order", label: "镜头衔接" },
               { value: "ending", label: "片尾留白" },
             ]}
             onChange={(mode) => {
@@ -184,13 +191,14 @@ export function CutReview({
           />
         </div>
         {children}
-        {props.mode !== "sound" && notes}
+        {props.mode !== "sound" && !emptyOrder && notes}
       </div>
       <footer className="border-chrome-border grid grid-cols-2 gap-1.5 border-t p-2 @min-[340px]:grid-cols-[1fr_1fr_auto_auto]">
         <Button
           size="xs"
           variant={preview ? "outline" : "secondary"}
           aria-label="回看原剪 A"
+          disabled={emptyOrder}
           aria-pressed={!preview}
           onClick={() => replay(null)}
         >

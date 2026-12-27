@@ -80,6 +80,22 @@ func TestAssetVariantRepository_CreatePending(t *testing.T) {
 		}
 	})
 
+	t.Run("失败后重试时，查询应能立即看到排队而非上一次失败", func(t *testing.T) {
+		row := &model.AssetVariant{AssetID: 7, Variant: "preview", Status: model.AssetVariantFailed, StorageID: 2, LastError: "timeout"}
+		if err := db.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+		retry := &model.AssetVariant{AssetID: 7, Variant: "preview", Status: model.AssetVariantPending, StorageID: 2}
+		queue := &variantQueue{}
+		if err := repo.CreatePending(ctx, retry, queue); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.GetByID(ctx, row.ID)
+		if err != nil || got.Status != model.AssetVariantPending || got.LastError != "" || retry.Status != got.Status || len(queue.ids) != 1 {
+			t.Fatalf("重试状态错误 %+v %v", got, err)
+		}
+	})
+
 	t.Run("不需要本地预生成的记录只落库，不入队", func(t *testing.T) {
 		queue := &variantQueue{}
 		row := &model.AssetVariant{AssetID: 6, Variant: model.AssetVariantThumb, Status: model.AssetVariantNotNeeded, StorageID: 2}

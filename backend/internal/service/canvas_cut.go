@@ -23,7 +23,7 @@ import (
 // CanvasCutQueue 提交和读取当前用户的画布剪辑任务。
 type CanvasCutQueue interface {
 	// SubmitCutExport 在入队时冻结用户、画布、剪辑节点、画幅和各轨道。
-	SubmitCutExport(context.Context, uint64, uint64, string, string, json.RawMessage) (string, error)
+	SubmitCutExport(context.Context, uint64, uint64, model.CanvasCutExportReq) (string, error)
 	// CutExportStatus 只读取当前用户在此画布提交的任务。
 	CutExportStatus(context.Context, uint64, uint64, string) (*model.CanvasCutExportStatus, error)
 }
@@ -104,7 +104,8 @@ func (s *CanvasCutService) Submit(ctx context.Context, q CanvasCutQueue, userID,
 		return "", err
 	}
 	// 3. 入队后立即返回，编码交给 worker。
-	return q.SubmitCutExport(ctx, userID, canvasID, req.NodeID, ratio, raw)
+	req.Ratio, req.Tracks = ratio, raw
+	return q.SubmitCutExport(ctx, userID, canvasID, req)
 }
 
 // cutTracks 过滤空字幕，校验同轨不重叠、素材归属与时间范围。
@@ -187,45 +188,55 @@ func omitCutExportClip(track drama.Track, clip drama.TimelineClip) bool {
 	}
 }
 
-// RenderCutExport 下载时间线引用的素材、渲染 MP4 并登记到当前用户的素材存储。
+// RenderCutExport 为自动出片沿用原有的固定帧率和素材编号返回值。
 func (s *CanvasCutService) RenderCutExport(ctx context.Context, ref model.StudioRenderResult, ratio string, raw json.RawMessage) (string, error) {
-	// 1. 从队列读取预先校验的快照；临时文件只保留到本次运行结束。
-	ratio, err := cutRatio(ratio)
+	result, err := s.RenderQueuedCut(ctx, ref, model.CanvasCutExportReq{Ratio: ratio, Tracks: raw})
 	if err != nil {
 		return "", err
 	}
+	return result.AssetID, nil
+}
+
+// RenderQueuedCut 合成已校验的快照，登记成片后返回素材编号和本次可选的重帧处理结果。
+func (s *CanvasCutService) RenderQueuedCut(ctx context.Context, ref model.StudioRenderResult, req model.CanvasCutExportReq) (*model.CanvasCutExportStatus, error) {
+	// 1. 从队列读取预先校验的快照；临时文件只保留到本次运行结束。
+	ratio, err := cutRatio(req.Ratio)
+	if err != nil {
+		return nil, err
+	}
 	var tracks []drama.Track
-	if err := json.Unmarshal(raw, &tracks); err != nil {
-		return "", err
+	if err := json.Unmarshal(req.Tracks, &tracks); err != nil {
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "vc-cut-export-*")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	// 2. 只下载使用的素材，沿用短剧合成器处理全部轨道。
 	plan, err := s.cutPlan(ctx, ref.UserID, dir, tracks)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	dst := filepath.Join(dir, "cut.mp4")
-	if err = s.composer.ComposeTimeline(ctx, plan, ratio, dst); err != nil {
-		return "", err
+	cadence, err := s.composeCut(ctx, plan, ratio, dst, req.ReduceRepeats)
+	if err != nil {
+		return nil, err
 	}
-	// 3. 工作室导出先检验流与时间码，避免保存截断或缺音轨的 MP4。
-	if ref.JobID != 0 {
+	// 3. 工作室和重帧校正导出先检验流与时间码，避免保存截断或缺音轨的 MP4。
+	if ref.JobID != 0 || req.ReduceRepeats {
 		if probe, ok := s.composer.(interface {
 			VerifyCut(context.Context, string, string, int64, int) error
 		}); ok {
 			if err = probe.VerifyCut(ctx, dst, ratio, cutDuration(tracks), len(plan.Main)); err != nil {
-				return "", err
+				return nil, err
 			}
 		}
 	}
 	// 4. 登记成片；数据库写失败时回收未登记的对象。
 	asset, err := s.assets.PrepareDramaVideo(ctx, ref.UserID, dst)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if ref.JobID != 0 && s.results != nil {
 		err = s.results.SaveRender(ctx, ref, asset)
@@ -234,10 +245,28 @@ func (s *CanvasCutService) RenderCutExport(ctx context.Context, ref model.Studio
 	}
 	if err != nil {
 		s.assets.DiscardCopies(ctx, []*model.Asset{asset})
-		return "", err
+		return nil, err
 	}
 	s.assets.ScheduleVariants(ctx, asset)
-	return strconv.FormatUint(asset.ID, 10), nil
+	return &model.CanvasCutExportStatus{Status: "succeeded", AssetID: strconv.FormatUint(asset.ID, 10), Cadence: cadence}, nil
+}
+
+// composeCut 普通导出保持原合成路径。显式选择校正时需要实际检测，不能静默降级后返回零帧。
+func (s *CanvasCutService) composeCut(ctx context.Context, plan videoframe.ComposePlan, ratio, dst string, reduceRepeats bool) (*model.CanvasCutCadence, error) {
+	if !reduceRepeats {
+		return nil, s.composer.ComposeTimeline(ctx, plan, ratio, dst)
+	}
+	composer, ok := s.composer.(interface {
+		ComposeTimelineWithCadence(context.Context, videoframe.ComposePlan, string, string) (videoframe.CadenceReport, error)
+	})
+	if !ok {
+		return nil, videoframe.ErrUnavailable
+	}
+	report, err := composer.ComposeTimelineWithCadence(ctx, plan, ratio, dst)
+	if err != nil {
+		return nil, err
+	}
+	return &model.CanvasCutCadence{AdjustedClips: report.AdjustedClips, RemovedFrames: report.RemovedFrames}, nil
 }
 
 // cutDuration 以主轨总长和所有附属轨的最晚结束时间确定预期片长。

@@ -47,6 +47,8 @@ function parseRatio(ratio: string): [number, number] {
  * 时间线受控：宿主传 timeline，改动通过 onChange 交回去，撤销和保存都归宿主；顶栏、导出等也由宿主放在编辑器外面。
  */
 export function TimelineEditor({
+  previewControl,
+  resolvePreview,
   comparisonPanel,
   timeline,
   onChange,
@@ -70,7 +72,7 @@ export function TimelineEditor({
     : null;
   const activeIds = selectedIds.filter((id) => findClip(shown, id));
   const activeId = activeIds.length === 1 ? activeIds[0] : null;
-  const player = usePlayer(shown, host.resolve);
+  const player = usePlayer(shown, resolvePreview ?? host.resolve);
 
   // 异步放置素材时要用最新的时间线
   const timelineRef = useRef(timeline);
@@ -282,6 +284,7 @@ export function TimelineEditor({
 
   const preview = (
     <Preview
+      control={previewControl}
       timeline={shown}
       player={player}
       ratio={aspect}

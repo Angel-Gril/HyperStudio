@@ -1,6 +1,7 @@
 import { readPictureDecision } from "@/utils/canvas/cut-picture";
 import { expect, test } from "bun:test";
 import type { AssetDto } from "@/api/asset/type";
+import { cutExportBody } from "@/api/canvas/cut-export";
 import {
   alignReeditManifestToFrames,
   inspectReeditFrameAlignment,
@@ -119,6 +120,42 @@ test("重剪 manifest 拒绝不可信的源片帧率", () => {
   }
 });
 
+test("帧修正保留刚好贴住片尾的帧，处理小数帧率和被截短的素材", () => {
+  for (const fps of [30, 24000 / 1001, 30000 / 1001, 60]) {
+    const last = Math.floor((119 * 1000) / fps);
+    const input = {
+      ...manifest,
+      sourceDurationMs: last + 1000,
+      sourceFrameRate: fps,
+      segments: [
+        { ...manifest.segments[0], sourceStartMs: last, sourceEndMs: last + 1000 },
+        manifest.segments[1],
+      ],
+    };
+    expect(validateReeditManifest(input)).toBeNull();
+    expect(alignReeditManifestToFrames(input)).toBe(input);
+  }
+  const input = {
+    ...manifest,
+    sourceDurationMs: 6000,
+    sourceFrameRate: 30,
+    segments: [
+      { ...manifest.segments[0], sourceStartMs: 3999, sourceEndMs: 4999 },
+      manifest.segments[1],
+    ],
+  };
+  const result = alignReeditManifestToFrames(input, 4999);
+  expect(result.segments[0]).toMatchObject({ sourceStartMs: 3966, sourceEndMs: 4966 });
+  expect(alignReeditManifestToFrames(result, 4999)).toBe(result);
+  expect(result.audio).toBe(input.audio);
+  expect(result.subtitles).toBe(input.subtitles);
+  expect(
+    reeditManifestToTimeline(result, [{ ...source, durationMs: 4999 }]).tracks.find(
+      (t) => t.kind === "main",
+    )!.clips[0].inMs,
+  ).toBe(3966);
+});
+
 test("重剪 manifest 生成静音主轨、连续原声和字幕轨", () => {
   const timeline = reeditManifestToTimeline(manifest, [source]);
   const main = timeline.tracks.find((track) => track.kind === "main")!;
@@ -133,6 +170,44 @@ test("重剪 manifest 生成静音主轨、连续原声和字幕轨", () => {
   expect(voice.clips[0]).toMatchObject({ type: "audio", inMs: 0, outMs: 3000, startMs: 0 });
   expect(text.clips[0].text?.text).toBe("空间");
   expect(text.clips[0].outMs).toBe(1000);
+});
+
+test("导入和首帧修正保留画面淡入淡出，导出时不会给独立旁白加淡变", () => {
+  const raw = {
+    ...manifest,
+    sourceFrameRate: 30,
+    segments: [
+      { ...manifest.segments[0], sourceStartMs: 3001, sourceEndMs: 4001, fadeInMs: 300 },
+      { ...manifest.segments[1], fadeOutMs: 967 },
+    ],
+  };
+  const reloaded = readReeditManifest(JSON.parse(JSON.stringify(raw)));
+  const timeline = reeditManifestToTimeline(alignReeditManifestToFrames(reloaded!), [source]);
+  const { tracks } = cutExportBody("test", timeline, true);
+  const main = tracks.find((t) => t.kind === "main")!;
+  expect(main.clips[0]).toMatchObject({ in_ms: 3000, fade_in_ms: 300, fade_out_ms: 0 });
+  expect(main.clips[1]).toMatchObject({ in_ms: 0, fade_in_ms: 0, fade_out_ms: 967 });
+  expect(tracks.find((t) => t.role === "voice")!.clips[0]).toMatchObject({
+    fade_in_ms: 0,
+    fade_out_ms: 0,
+  });
+});
+
+test("重剪方案拒绝超出编辑器范围或相互重叠的淡变", () => {
+  for (const fade of [
+    { fadeInMs: -10 },
+    { fadeOutMs: 0.1 },
+    { fadeOutMs: null },
+    { fadeInMs: "200" },
+    { fadeInMs: 500, fadeOutMs: 501 },
+  ]) {
+    const segments = [{ ...manifest.segments[0], ...fade }, manifest.segments[1]];
+    expect(validateReeditManifest({ ...manifest, segments })).toContain("淡入淡出");
+  }
+  const long = { ...manifest.segments[0], timelineEndMs: 4000, sourceStartMs: 0, fadeOutMs: 3001 };
+  expect(
+    validateReeditManifest({ ...manifest, targetDurationMs: 4000, segments: [long] }),
+  ).toContain("淡入淡出");
 });
 
 test("重剪 manifest 拒绝超过源片边界的区间", () => {

@@ -4,9 +4,16 @@ import "time"
 
 // 素材变体类型。
 const (
-	AssetVariantThumb  = "thumb"
-	AssetVariantPoster = "poster"
+	AssetVariantThumb   = "thumb"
+	AssetVariantPoster  = "poster"
+	AssetVariantPreview = "preview"
 )
+
+// EditPreviewView 是剪辑台按需请求的视频预览。完成后才提供可播放的地址。
+type EditPreviewView struct {
+	Status string `json:"status"`
+	URL    string `json:"url,omitempty"`
+}
 
 // 素材变体状态。
 const (
@@ -17,8 +24,8 @@ const (
 	AssetVariantFailed    = "failed"
 )
 
-// AssetVariant 是素材缩略图或视频首帧的预生成状态。
-// 派生图片本身存储在 storage_id/storage_key 指向的对象存储中，表里只记录状态和定位信息。
+// AssetVariant 是素材缩略图、视频首帧或剪辑预览的生成状态。
+// 派生文件存储在 storage_id/storage_key 指向的对象存储中，表里只记录状态和定位信息。
 type AssetVariant struct {
 	ID          uint64     `gorm:"primaryKey" json:"id"`
 	AssetID     uint64     `gorm:"not null;uniqueIndex:uk_asset_variant" json:"asset_id"`

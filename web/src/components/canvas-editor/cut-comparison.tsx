@@ -26,6 +26,7 @@ import {
   type ComparisonProps,
 } from "./cut-review";
 import { CutPictureReview } from "./cut-picture-review";
+import { CutOrderReview } from "./cut-order-review";
 import { CutSoundReview } from "./cut-sound-review";
 import { voiceClips } from "@/utils/canvas/cut-picture";
 import { CutSourceFields, useCutSource } from "./cut-source";
@@ -47,6 +48,7 @@ export function CutComparison(props: ComparisonProps) {
   };
   const reference = useCutReference(props.nodeId, props.media, props.timeline);
   const context = { ...props, mode, onMode: change, reference };
+  if (mode === "order") return <CutOrderReview {...context} />;
   if (mode === "picture") return <CutPictureReview {...context} />;
   if (mode === "sound") return <CutSoundReview {...context} />;
   return <EndingReview {...context} />;
