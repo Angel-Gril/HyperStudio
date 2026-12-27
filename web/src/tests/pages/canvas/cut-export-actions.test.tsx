@@ -8,8 +8,14 @@ test("导出状态区分普通导出、实测无规律和实际减少帧数", ()
   expect(cutExportMessage({ adjustedClips: 0, removedFrames: 0 })).toContain(
     "未发现可安全减少的规律重帧",
   );
+  expect(cutExportMessage({ adjustedClips: 0, removedFrames: 0 })).toContain(
+    "成片时长、声音和字幕时码保留",
+  );
   expect(cutExportMessage({ adjustedClips: 3, removedFrames: 41 })).toContain(
     "3 个镜头共减少 41 帧",
+  );
+  expect(cutExportMessage({ adjustedClips: 3, removedFrames: 41 })).toContain(
+    "成片时长、声音和字幕时码保留",
   );
 });
 

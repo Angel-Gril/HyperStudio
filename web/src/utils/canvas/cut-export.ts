@@ -11,8 +11,8 @@ import { placeBeside } from "./place-beside";
 export function cutExportMessage(result?: CutCadence) {
   if (!result) return "成片已导出到画布";
   return result.removedFrames > 0
-    ? `成片已导出到画布，${result.adjustedClips} 个镜头共减少 ${result.removedFrames} 帧`
-    : "成片已导出到画布，未发现可安全减少的规律重帧";
+    ? `成片已导出到画布，${result.adjustedClips} 个镜头共减少 ${result.removedFrames} 帧，画面节奏已重新分配，成片时长、声音和字幕时码保留`
+    : "成片已导出到画布，未发现可安全减少的规律重帧，成片时长、声音和字幕时码保留";
 }
 
 /** 导出文件同步为剪辑节点的当前视频输出。 */
