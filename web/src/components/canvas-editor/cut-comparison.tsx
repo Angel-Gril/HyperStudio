@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { cutClipHost } from "@/utils/canvas/cut-timeline";
+import { lastLinkedCaption } from "@/utils/canvas/cut-caption-sync";
 import {
   appendEnding,
   continueEndingAudio,
@@ -25,6 +26,7 @@ import {
   type ComparisonProps,
 } from "./cut-review";
 import { CutPictureReview } from "./cut-picture-review";
+import { CutOrderReview } from "./cut-order-review";
 import { CutSoundReview } from "./cut-sound-review";
 import { voiceClips } from "@/utils/canvas/cut-picture";
 import { CutSourceFields, useCutSource } from "./cut-source";
@@ -46,6 +48,7 @@ export function CutComparison(props: ComparisonProps) {
   };
   const reference = useCutReference(props.nodeId, props.media, props.timeline);
   const context = { ...props, mode, onMode: change, reference };
+  if (mode === "order") return <CutOrderReview {...context} />;
   if (mode === "picture") return <CutPictureReview {...context} />;
   if (mode === "sound") return <CutSoundReview {...context} />;
   return <EndingReview {...context} />;
@@ -58,6 +61,7 @@ function EndingReview(props: ReviewProps) {
   const resolved = last && host.resolve(last);
   const sourceMs = resolved?.state === "ready" ? resolved.durationMs : 0;
   const info = useMemo(() => inspectEnding(timeline, sourceMs), [timeline, sourceMs]);
+  const lastCaption = useMemo(() => lastLinkedCaption(timeline), [timeline]);
   const canExtend = info && info.roomMs > 0 && !cutClipHost(info.last)?.followNodeId;
   const [method, setMethod] = useState<"extend" | "append">(canExtend ? "extend" : "append");
   const [length, setLength] = useState("");
@@ -104,7 +108,8 @@ function EndingReview(props: ReviewProps) {
   const gap = voiceEndMs === null ? null : info.endMs - voiceEndMs;
   const anchor = Math.max(
     0,
-    Math.min(voiceEndMs ?? info.endMs, info.endMs) - Math.min(info.beatMs ?? 3000, 5000),
+    Math.min(voiceEndMs ?? lastCaption?.startMs ?? info.endMs, info.endMs) -
+      Math.min(info.beatMs ?? 3000, 5000),
   );
   const tracks = withSound?.tracks.filter(
     (t, i) => t.kind === "audio" && t.clips.at(-1) !== raw?.tracks[i].clips.at(-1),
@@ -130,6 +135,12 @@ function EndingReview(props: ReviewProps) {
           { label: "提案留白", value: gap === null || !candidate ? "—" : seconds(gap + extraMs) },
         ]}
       />
+      {info.manual && lastCaption && lastCaption.endMs <= info.endMs && (
+        <p className="text-muted-foreground">
+          末条绑定字幕在 {seconds(lastCaption.endMs)} 结束，之后还有{" "}
+          {seconds(info.endMs - lastCaption.endMs)} 画面。回看原剪，听到旁白结束再标记落句。
+        </p>
+      )}
       {info.manual && (
         <Button
           variant="outline"

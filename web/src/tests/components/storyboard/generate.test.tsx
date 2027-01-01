@@ -1,6 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { useEffect } from "react";
 
+import * as assets from "@/api/asset";
 import type {
   NodeActions,
   registerNodeActions as RegisterNodeActions,
@@ -22,12 +32,11 @@ type UploadFn = (
 ) => Promise<{ id: string; url: string }>;
 let upload: UploadFn = async () => ({ id: "1", url: "/f/1.png" });
 let uploadCalls = 0;
-mock.module("@/api/asset", () => ({
-  uploadAsset: (file: File, options?: { onProgress?: (percent: number) => void }) => {
-    uploadCalls += 1;
-    return upload(file, options);
-  },
-}));
+/** 分镜弹窗同时依赖素材转换，只替换上传请求。 */
+const uploadSpy = spyOn(assets, "uploadAsset").mockImplementation(async (file, options) => {
+  uploadCalls += 1;
+  return assets.mapAsset({ ...(await upload(file, options)), kind: "image" });
+});
 
 let dom: DomEnv;
 let useModels: typeof UseModelsStore;
@@ -99,6 +108,7 @@ beforeAll(async () => {
   );
 });
 afterAll(() => {
+  uploadSpy.mockRestore();
   useModels.setState({ byKind: {} });
   useSettings.setState({ defaultModels: {} });
   dom.restore();

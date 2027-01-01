@@ -56,8 +56,24 @@ func (p ComposePlan) hasAttached() bool {
 // ComposeTimeline 合成多轨成片：先把主轨合成统一规格的底片，再叠加画面、混音、烧字幕。
 // 成片总长是全部轨的最晚结束点，主轨比它短时尾部补黑画面和静音。没有附属轨时等同 ComposeClips。
 // 整个操作受 Options.Timeout 限制，失败清理半成片，所有路径清理中间文件。
-func (e *Extractor) ComposeTimeline(ctx context.Context, plan ComposePlan, ratio, destination string) (err error) {
-	if !plan.hasAttached() {
+func (e *Extractor) ComposeTimeline(ctx context.Context, plan ComposePlan, ratio, destination string) error {
+	return e.composeTimeline(ctx, plan, ratio, destination, nil)
+}
+
+// ComposeTimelineWithCadence 仅用于用户明确选择的 30 fps 画布导出。普通导出不做额外分析。
+func (e *Extractor) ComposeTimelineWithCadence(ctx context.Context, plan ComposePlan, ratio, destination string) (CadenceReport, error) {
+	var report CadenceReport
+	if plan.Spec.withDefaults().FPS != defaultFPS {
+		return report, fmt.Errorf("%w: 减少规律重帧仅支持 30 fps 底片", ErrDecode)
+	}
+	if err := e.composeTimeline(ctx, plan, ratio, destination, &report); err != nil {
+		return CadenceReport{}, err
+	}
+	return report, nil
+}
+
+func (e *Extractor) composeTimeline(ctx context.Context, plan ComposePlan, ratio, destination string, report *CadenceReport) (err error) {
+	if !plan.hasAttached() && report == nil {
 		return e.composeClipsSpec(ctx, plan.Main, ratio, plan.Spec, destination)
 	}
 	if len(plan.Main) == 0 {
@@ -79,14 +95,21 @@ func (e *Extractor) ComposeTimeline(ctx context.Context, plan ComposePlan, ratio
 		}
 	}()
 	base := filepath.Join(dir, "base.mov")
-	target, baseSecs, err := e.composeBase(ctx, dir, plan.Main, ratio, plan.Spec, base, intermediateAudio)
+	target, endsMS, err := e.composeBase(ctx, dir, plan.Main, ratio, plan.Spec, base, intermediateAudio)
 	if err != nil {
 		return err
 	}
-	g, err := e.graphOf(ctx, plan, target, int64(baseSecs*1000+0.5))
-	g.spec = plan.Spec.withDefaults()
+	g, err := e.graphOf(ctx, plan, target, endsMS[len(endsMS)-1])
 	if err != nil {
 		return err
+	}
+	g.spec = plan.Spec.withDefaults()
+	if report != nil {
+		diffs, err := e.cadenceDifferences(ctx, base, g.baseMS)
+		if err != nil {
+			return err
+		}
+		g.cadence = cadenceFilter(cadencePlan(diffs, plan.Main, endsMS, g.overlays, report))
 	}
 	if len(plan.Texts) > 0 {
 		g.assPath = filepath.Join(dir, "captions.ass")
@@ -99,7 +122,7 @@ func (e *Extractor) ComposeTimeline(ctx context.Context, plan ComposePlan, ratio
 	if err := os.WriteFile(scriptPath, []byte(script), 0600); err != nil {
 		return fmt.Errorf("写入滤镜图失败：%w", err)
 	}
-	return e.renderGraph(ctx, base, g, scriptPath, script, destination)
+	return e.renderGraph(ctx, base, g, scriptPath, destination)
 }
 
 // graphOf 探测所有附属素材、校验入出点，给每个输入编号，算出成片总长。
@@ -192,7 +215,7 @@ func (e *Extractor) composeProbeAudio(ctx context.Context, source string) (float
 
 // renderGraph 用底片和各附属输入跑一遍滤镜图，编码成最终成片。
 // 滤镜图放在文件里（图可能很长）：ffmpeg 7 起用 -/filter_complex，旧版本只认 -filter_complex_script，先试新的，不认再退回。
-func (e *Extractor) renderGraph(ctx context.Context, base string, g graphSpec, scriptPath, script, destination string) error {
+func (e *Extractor) renderGraph(ctx context.Context, base string, g graphSpec, scriptPath, destination string) error {
 	args := []string{"-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", base}
 	for _, o := range g.overlays {
 		args = append(args, overlayInputArgs(o, g.spec.FPS)...)
@@ -201,18 +224,18 @@ func (e *Extractor) renderGraph(ctx context.Context, base string, g graphSpec, s
 		args = append(args, trimmedInputArgs(a.c.InMS, g.lenOf(a), a.c.Path)...)
 	}
 	tail := []string{"-map", "[vout]", "-map", "[aout]",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(g.spec.CRF), "-pix_fmt", "yuv420p",
-		"-r", strconv.Itoa(g.spec.FPS),
-		"-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-t", secs(g.totalMS), "-movflags", "+faststart", "-y", destination}
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", strconv.Itoa(g.spec.CRF), "-pix_fmt", "yuv420p"}
+	if g.cadence != "" {
+		// 末端再指定 -r 会重新补回刚去掉的重复帧。禁用 B 帧保证最后一个包时长稳定。
+		tail = append(tail, "-fps_mode:v", "passthrough", "-bf", "0", "-enc_time_base:v", "1:90000", "-video_track_timescale", "90000")
+	} else {
+		tail = append(tail, "-r", strconv.Itoa(g.spec.FPS))
+	}
+	tail = append(tail, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-t", secs(g.totalMS), "-movflags", "+faststart", "-y", destination)
 	var err error
-	for _, filter := range []struct {
-		option string
-		value  string
-	}{
-		{option: "-/filter_complex", value: scriptPath},
-		{option: "-filter_complex", value: script},
-	} {
-		all := append(append(append([]string{}, args...), filter.option, filter.value), tail...)
+	// 旧版同样传入脚本文件，避免较长的滤镜图超过系统命令行长度上限。
+	for _, option := range []string{"-/filter_complex", "-filter_complex_script"} {
+		all := append(append(append([]string{}, args...), option, scriptPath), tail...)
 		if _, err = e.run(ctx, e.ffmpeg, all...); err == nil || !unknownOption(err) {
 			return err
 		}

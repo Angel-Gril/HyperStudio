@@ -19,15 +19,40 @@ const canvasCutQueue = "canvas_cut"
 
 // CanvasCutHandler 渲染已经校验过的画布时间线。
 type CanvasCutHandler interface {
-	RenderCutExport(context.Context, model.StudioRenderResult, string, json.RawMessage) (string, error)
+	RenderQueuedCut(context.Context, model.StudioRenderResult, model.CanvasCutExportReq) (*model.CanvasCutExportStatus, error)
 }
 
+// 队列批量写入 JSONB 时大整数可能经浮点数中转。编号和含素材编号的轨道快照
+// 都按字符串保存。ByArgs 使用全部字段，改动轨道后可独立排队。
 type canvasCutArgs struct {
-	UserID   uint64          `json:"user_id" river:"unique"`
-	CanvasID uint64          `json:"canvas_id" river:"unique"`
-	NodeID   string          `json:"node_id" river:"unique"`
-	Ratio    string          `json:"ratio" river:"unique"`
-	Tracks   json.RawMessage `json:"tracks"`
+	UserID        uint64 `json:"user_id,string"`
+	CanvasID      uint64 `json:"canvas_id,string"`
+	NodeID        string `json:"node_id"`
+	Ratio         string `json:"ratio"`
+	Tracks        string `json:"tracks"`
+	ReduceRepeats bool   `json:"reduce_repeats,omitempty"`
+}
+
+// UnmarshalJSON 兼容升级前已入队的数字编号和轨道数组，供 worker 和进度查询共用。
+func (a *canvasCutArgs) UnmarshalJSON(raw []byte) error {
+	type current canvasCutArgs
+	var job current
+	if err := json.Unmarshal(raw, &job); err == nil {
+		*a = canvasCutArgs(job)
+		return nil
+	}
+	var old struct {
+		UserID   uint64          `json:"user_id"`
+		CanvasID uint64          `json:"canvas_id"`
+		NodeID   string          `json:"node_id"`
+		Ratio    string          `json:"ratio"`
+		Tracks   json.RawMessage `json:"tracks"`
+	}
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return err
+	}
+	*a = canvasCutArgs{UserID: old.UserID, CanvasID: old.CanvasID, NodeID: old.NodeID, Ratio: old.Ratio, Tracks: string(old.Tracks)}
+	return nil
 }
 
 func (canvasCutArgs) Kind() string { return canvasCutQueue }
@@ -56,16 +81,27 @@ func (w *canvasCutWorker) Work(ctx context.Context, j *river.Job[canvasCutArgs])
 	if j.Args.NodeID == "studio-cut" {
 		ref.CanvasID, ref.JobID = j.Args.CanvasID, j.ID
 	}
-	id, err := w.rt.cfg.CanvasCut.RenderCutExport(ctx, ref, j.Args.Ratio, j.Args.Tracks)
+	req := model.CanvasCutExportReq{
+		NodeID: j.Args.NodeID, Ratio: j.Args.Ratio,
+		Tracks: json.RawMessage(j.Args.Tracks), ReduceRepeats: j.Args.ReduceRepeats,
+	}
+	result, err := w.rt.cfg.CanvasCut.RenderQueuedCut(ctx, ref, req)
 	if err != nil {
 		return err
 	}
-	return river.RecordOutput(ctx, id)
+	if result.Cadence != nil {
+		return river.RecordOutput(ctx, result)
+	}
+	return river.RecordOutput(ctx, result.AssetID)
 }
 
-// SubmitCutExport 将剪辑快照加入队列，同一个节点的不同画幅分别导出。
-func (rt *Runtime) SubmitCutExport(ctx context.Context, userID, canvasID uint64, nodeID, ratio string, tracks json.RawMessage) (string, error) {
-	result, err := rt.client.Insert(ctx, canvasCutArgs{UserID: userID, CanvasID: canvasID, NodeID: nodeID, Ratio: ratio, Tracks: tracks}, withRequestMeta(ctx, nil))
+// SubmitCutExport 只合并同一节点、同一轨道快照和同一导出设置的在途任务。
+func (rt *Runtime) SubmitCutExport(ctx context.Context, userID, canvasID uint64, req model.CanvasCutExportReq) (string, error) {
+	args := canvasCutArgs{
+		UserID: userID, CanvasID: canvasID, NodeID: req.NodeID,
+		Ratio: req.Ratio, Tracks: string(req.Tracks), ReduceRepeats: req.ReduceRepeats,
+	}
+	result, err := rt.client.Insert(ctx, args, withRequestMeta(ctx, nil))
 	if err != nil {
 		return "", err
 	}
@@ -97,8 +133,15 @@ func (rt *Runtime) CutExportStatus(ctx context.Context, userID, canvasID uint64,
 		status.Status = "failed"
 	case rivertype.JobStateCompleted:
 		status.Status = "failed"
-		if json.Unmarshal(row.Output(), &status.AssetID) == nil && status.AssetID != "" {
+		output := row.Output()
+		// 兼容升级前的任务和工作室自动出片只返回字符串形式素材编号的约定。
+		if json.Unmarshal(output, &status.AssetID) == nil && status.AssetID != "" {
 			status.Status = "succeeded"
+		} else if args.ReduceRepeats {
+			var result model.CanvasCutExportStatus
+			if json.Unmarshal(output, &result) == nil && result.Status == "succeeded" && result.AssetID != "" && result.Cadence != nil {
+				return &result, nil
+			}
 		}
 	}
 	return status, nil

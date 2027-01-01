@@ -27,10 +27,16 @@ import {
   lengthOf,
   makeTemplate,
   mergeAssets,
+  prepareReeditProject,
   type Action,
   type Plan,
   type Project,
 } from "./project";
+import {
+  readReeditManifest,
+  validateReeditManifest,
+  type ReeditManifest,
+} from "@/utils/canvas/reedit-manifest";
 
 function downloadArchive(data: unknown) {
   const raw = atob((data as { zip: string }).zip);
@@ -60,10 +66,34 @@ export function useProject() {
   const [settling, setSettling] = useState(false);
   const [retry, setRetry] = useState(0);
   const current = useRef<Draft | undefined>(undefined);
+  const running = useRef(false);
   const pending = p.job || p.renders.find((v) => v.job && !v.asset && !v.error);
   const locked = busy || !!pending;
   const dirty = draft ? draft.data !== p : JSON.stringify(p) !== JSON.stringify(blankProject());
-  const update = (patch: Partial<Project>) => setProject((v) => ({ ...v, ...patch }));
+  const update = (patch: Partial<Project>) => {
+    if (locked || running.current) return;
+    setProject((v) => {
+      if (!v.reeditManifest) return { ...v, ...patch };
+      return patch.title === undefined ? v : { ...v, title: patch.title };
+    });
+  };
+  const updateCaptionChecks = ({
+    checkBurnedSubtitles,
+    linkSubtitlesToAudio,
+    audio,
+  }: ReeditManifest) => {
+    if (locked || running.current) return;
+    setProject((v) => {
+      if (!v.reeditManifest) return v;
+      const reeditManifest = {
+        ...v.reeditManifest,
+        checkBurnedSubtitles,
+        linkSubtitlesToAudio,
+        audio: v.reeditManifest.audio && { ...v.reeditManifest.audio, mixed: audio?.mixed },
+      };
+      return validateReeditManifest(reeditManifest) ? v : { ...v, reeditManifest };
+    });
+  };
   const select = useCallback((d?: Draft) => {
     current.current = d;
     setDraft(d);
@@ -150,7 +180,8 @@ export function useProject() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   const run = async (fn: () => Promise<unknown>) => {
-    if (busy) return;
+    if (busy || running.current) return;
+    running.current = true;
     setBusy(true);
     setError("");
     try {
@@ -158,9 +189,39 @@ export function useProject() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作失败，请重试");
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
+  const importReeditManifest = (file: File) =>
+    run(async () => {
+      if (pending) return;
+      if (file.size > 512 * 1024) throw Error("重剪方案文件不能超过 512 KB");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(await file.text());
+      } catch {
+        throw Error("重剪方案不是有效 JSON");
+      }
+      const manifest = readReeditManifest(raw);
+      if (!manifest) throw Error(validateReeditManifest(raw) ?? "重剪方案格式无效");
+      const ids = new Set([manifest.sourceAssetId]);
+      if (manifest.audio) ids.add(manifest.audio.assetId);
+      const assets = await Promise.all([...ids].map((id) => getAsset(id)));
+      const base = {
+        ...blankProject(),
+        title:
+          file.name
+            .replace(/\.json$/i, "")
+            .trim()
+            .slice(0, 100) || blankProject().title,
+      };
+      const next = prepareReeditProject(base, manifest, assets);
+      if (dirty) await save(p);
+      const imported = await saveDraft(next);
+      remember(imported);
+      select(imported);
+    });
   const switchTo = (id: string) =>
     run(async () => {
       if (dirty) await save(p);
@@ -216,7 +277,7 @@ export function useProject() {
     extra?: { assetId?: string; assetIds?: string[]; useLibrary?: boolean },
   ) =>
     run(async () => {
-      if (pending) return;
+      if (pending || p.reeditManifest) return;
       const shot = p.plan.shots[index];
       let body: Record<string, unknown> = { action };
       if (action === "plan" || action === "produce") {
@@ -428,5 +489,7 @@ export function useProject() {
       setError("");
       setRetry((i) => i + 1);
     },
+    importReeditManifest,
+    updateCaptionChecks,
   };
 }

@@ -1,4 +1,4 @@
-import { clipEnd, clipLength, gainAt, mainTrack } from "./model";
+import { clipEnd, clipLength, gainAt, mainTrack, sourceTimesJoin } from "./model";
 import type { ClipMedia, EditorClip, EditorTimeline, TrackKind } from "./types";
 
 /**
@@ -70,6 +70,23 @@ export function kindOf(item: MainItem): MainKind {
   if (item.media.state === "placeholder") return "placeholder";
   if (item.media.state === "broken" || !item.media.url) return "broken";
   return item.clip.type === "image" ? "image" : "video";
+}
+
+/** 相同视频连续取用时，沿用当前解码器，避免切换缓冲区时短暂停住。 */
+export function canPlayThrough(item: MainItem, next: MainItem): boolean {
+  return (
+    kindOf(item) === "video" &&
+    kindOf(next) === "video" &&
+    item.media.url === next.media.url &&
+    sourceTimesJoin(item.clip, next.clip)
+  );
+}
+
+/** 连续段复用当前解码器，另一个槽位只预备真正需要切换的下一段。 */
+export function nextBufferedVideo(items: readonly MainItem[], index: number) {
+  while (index + 1 < items.length && canPlayThrough(items[index], items[index + 1])) index++;
+  const next = items[index + 1];
+  return next && kindOf(next) === "video" ? next : undefined;
 }
 
 /** 一段声音：轨道静音、段静音、音量为 0 都算静音；增益 = 音量百分比 × 淡入淡出 */

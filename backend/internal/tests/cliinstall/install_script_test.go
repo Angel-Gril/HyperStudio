@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,6 +36,17 @@ type fakeOpts struct {
 
 type fakeEnv struct {
 	root, bin, log, home string
+}
+
+func shellPath(path string) string {
+	if runtime.GOOS != "windows" {
+		return path
+	}
+	volume := filepath.VolumeName(path)
+	if len(volume) == 2 && volume[1] == ':' {
+		return "/" + strings.ToLower(volume[:1]) + filepath.ToSlash(strings.TrimPrefix(path, volume))
+	}
+	return filepath.ToSlash(path)
 }
 
 func writeExec(t *testing.T, file, body string) {
@@ -68,7 +80,7 @@ func newFakeEnv(t *testing.T, opts fakeOpts) fakeEnv {
 	writeExec(t, filepath.Join(env.bin, "node"),
 		fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo v%s; exit 0; fi\nexit %d\n", version, nodeOK))
 	writeExec(t, filepath.Join(root, "vc-template"),
-		fmt.Sprintf("#!/bin/sh\necho \"vc $*\" >> %q\necho \"video-canvas-cli 1.0.0\"\n", env.log))
+		fmt.Sprintf("#!/bin/sh\necho \"vc $*\" >> %q\necho \"video-canvas-cli 1.0.0\"\n", shellPath(env.log)))
 	sha := packageSHA()
 	if opts.badChecksum {
 		sha = strings.Repeat("0", 64)
@@ -87,9 +99,9 @@ case "$url" in
   *.tgz) printf '%%s' %q > "$out" ;;
   *) exit 22 ;;
 esac
-`, env.log, sha, packageBody))
-	globalInstall := fmt.Sprintf(`mkdir -p %q && cp %q %q`, filepath.Join(globalPrefix, "bin"),
-		filepath.Join(root, "vc-template"), filepath.Join(globalPrefix, "bin", "vc"))
+`, shellPath(env.log), sha, packageBody))
+	globalInstall := fmt.Sprintf(`mkdir -p %q && cp %q %q`, shellPath(filepath.Join(globalPrefix, "bin")),
+		shellPath(filepath.Join(root, "vc-template")), shellPath(filepath.Join(globalPrefix, "bin", "vc")))
 	if opts.npmGlobalFails {
 		globalInstall = `echo "EACCES: permission denied" >&2; exit 243`
 	}
@@ -100,7 +112,7 @@ case "$*" in
   *"--prefix"*) mkdir -p "$HOME/.local/bin" && cp %q "$HOME/.local/bin/vc" ;;
   "install -g"*) %s ;;
 esac
-`, env.log, globalPrefix, filepath.Join(root, "vc-template"), globalInstall))
+`, shellPath(env.log), shellPath(globalPrefix), shellPath(filepath.Join(root, "vc-template")), globalInstall))
 	return env
 }
 
@@ -117,8 +129,8 @@ func runInstall(t *testing.T, env fakeEnv, extra ...string) runResult {
 	if err := os.WriteFile(script, cliinstall.UnixScript, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", script)
-	cmd.Env = append([]string{"PATH=" + env.bin + ":/usr/bin:/bin", "HOME=" + env.home}, extra...)
+	cmd := exec.Command("sh", shellPath(script))
+	cmd.Env = append([]string{"PATH=" + shellPath(env.bin) + ":/usr/bin:/bin", "HOME=" + shellPath(env.home)}, extra...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

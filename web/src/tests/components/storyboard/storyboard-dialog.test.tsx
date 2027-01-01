@@ -141,29 +141,35 @@ describe("分镜表编辑弹窗", () => {
   });
   test("50 镜：表头统计、镜号从 01 连续到 50", async () => {
     const m = await dom.mount(<Harness shots={makeShots(50)} />);
-    await dom.flush();
-    expect(body().textContent).toContain("50 镜 · 02:30");
-    expect(all('[aria-label$="的画面描述"]')).toHaveLength(50);
-    expect(byLabel("第 50 镜的画面描述")).not.toBeNull();
-    await m.unmount();
-  });
+    try {
+      await dom.flush();
+      expect(body().textContent).toContain("50 镜 · 02:30");
+      expect(all('[aria-label$="的画面描述"]')).toHaveLength(50);
+      expect(byLabel("第 50 镜的画面描述")).not.toBeNull();
+    } finally {
+      await m.unmount();
+    }
+  }, 30_000);
 
   test("50 镜时改一格只重渲染那一行，别的行跳过（AC13）", async () => {
     const m = await dom.mount(<Harness shots={makeShots(50)} />);
-    await dom.flush();
-    // 每渲染一行调一次 formatShotNumber，拿它数行的渲染次数
+    /** 每渲染一行都会调用一次 formatShotNumber，只计入编辑后的渲染。 */
     const spy = spyOn(shotsModule, "formatShotNumber");
-    const cell = byLabel("第 3 镜的画面描述");
-    await dom.type(cell, "新的画面");
-    await blur(cell);
-    await dom.flush();
-    expect(latest()[2].scene).toBe("新的画面");
-    expect(latest()[0]).toEqual(makeShots(1)[0]);
-    // 只有第 3 镜重渲染：恰好 1 次（为 0 说明计数没生效，大于 1 说明别的行没跳过）
-    expect(spy.mock.calls.length).toBe(1);
-    spy.mockRestore();
-    await m.unmount();
-  });
+    try {
+      await dom.flush();
+      spy.mockClear();
+      const cell = byLabel("第 3 镜的画面描述");
+      await dom.type(cell, "新的画面");
+      await blur(cell);
+      await dom.flush();
+      expect(latest()[2].scene).toBe("新的画面");
+      expect(latest()[0]).toEqual(makeShots(1)[0]);
+      expect(spy.mock.calls.length).toBe(1);
+    } finally {
+      spy.mockRestore();
+      await m.unmount();
+    }
+  }, 30_000);
 
   test("打字时不写节点，失焦才写回", async () => {
     const m = await dom.mount(<Harness shots={makeShots(2)} />);

@@ -118,6 +118,20 @@ func (h *AssetHandler) Get(c *gin.Context) {
 	response.OK(c, view)
 }
 
+// EditPreview 为本人的视频按需准备剪辑预览，GET 只查询状态。
+func (h *AssetHandler) EditPreview(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	view, err := h.svc.EditPreview(c.Request.Context(), currentUserID(c), id, c.Request.Method == http.MethodPost)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, view)
+}
+
 // Download 流式返回当前用户拥有的媒体或平台公开媒体。
 func (h *AssetHandler) Download(c *gin.Context) {
 	id, ok := pathID(c)

@@ -37,6 +37,10 @@ type fakeVariantScheduler struct {
 
 func (fakeVariantScheduler) Schedule(context.Context, *model.Asset) error { return nil }
 
+func (fakeVariantScheduler) PreviewStatus(context.Context, *model.Asset, bool) (string, error) {
+	return "missing", nil
+}
+
 func (f fakeVariantScheduler) AwaitKey(_ context.Context, assetID uint64, variant string) (string, bool) {
 	if f.awaitCalls != nil {
 		*f.awaitCalls = append(*f.awaitCalls, variant)

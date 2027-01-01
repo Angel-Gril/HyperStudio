@@ -15,7 +15,8 @@ import {
   voiceClips,
   voiceWindows,
 } from "@/utils/canvas/cut-picture";
-import { cutClipHost } from "@/utils/canvas/cut-timeline";
+import { cutClipHost, isSourceMix } from "@/utils/canvas/cut-timeline";
+import { burnedCaptionRange } from "@/utils/canvas/cut-caption-sync";
 import { CutReview, useCutReview, type ReviewProps } from "./cut-review";
 import { CutShotSearch } from "./cut-shot-search";
 import { CutSourceFields, useCutSource } from "./cut-source";
@@ -30,6 +31,9 @@ function defaultLine({ timeline, selectedId, player }: ReviewProps) {
   return (
     (
       lines.find((c) => c.id === selectedId) ??
+      lines.find(
+        (c) => shot && c.startMs <= at && at < clipEnd(c) && burnedCaptionRange(shot, c),
+      ) ??
       lines.find((c) => (shot ? intersects(c, shot) : c.startMs <= at && at < clipEnd(c))) ??
       lines[0]
     )?.id ?? ""
@@ -67,7 +71,14 @@ export function CutPictureReview(props: ReviewProps) {
       ? Math.min(target ? clipEnd(target) : 0, focus ? clipEnd(focus.line) : Infinity)
       : millis(end);
   const reference = usePictureReference(props);
-  const selection = useCutSource(timeline, media, host, reset, props.reference.referenceIds);
+  const selection = useCutSource(
+    timeline,
+    media,
+    host,
+    reset,
+    props.reference.referenceIds,
+    target,
+  );
   const { source, inMs } = selection;
   const description = reference.description;
   const targetId = target?.id ?? "";
@@ -101,6 +112,9 @@ export function CutPictureReview(props: ReviewProps) {
   const candidate = proposal && "timeline" in proposal ? proposal.timeline : null;
   const rangeValid =
     target && startMs >= target.startMs && endMs <= clipEnd(target) && startMs < endMs;
+  const alignment = rangeValid && line && burnedCaptionRange(target, line, startMs, endMs);
+  const picture = target && cutClipHost(target);
+  const pictureId = picture?.assetId;
   const anchor = Math.max(
     0,
     (rangeValid ? startMs : (target?.startMs ?? line?.startMs ?? 0)) - 1200,
@@ -252,6 +266,8 @@ export function CutPictureReview(props: ReviewProps) {
         <>
           <PictureReference
             line={line}
+            needsCaption={!focus && (captions.length > 1 || isSourceMix(line))}
+            hasCaptions={captions.length > 0}
             reference={reference}
             review={review}
             onPlay={player.pause}
@@ -281,6 +297,31 @@ export function CutPictureReview(props: ReviewProps) {
                 请在原镜内选择换画区间
               </p>
             )}
+            {alignment &&
+              pictureId &&
+              selection.choices.has(pictureId) &&
+              alignment.voiceMs + alignment.endMs - alignment.startMs <=
+                (picture?.durationMs ?? 0) && (
+                <div className="grid gap-1">
+                  <p className="text-status-warning">
+                    烧录字幕与原声相差 {seconds(Math.abs(alignment.offsetMs))}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStart(String(alignment.startMs / 1000));
+                      setEnd(String(alignment.endMs / 1000));
+                      void selection.choose(pictureId, alignment.voiceMs);
+                    }}
+                  >
+                    按原声时码选画面
+                  </Button>
+                  <p className="text-muted-foreground">
+                    试换为原声同期画面，也可以在下方另选无字幕素材。
+                  </p>
+                </div>
+              )}
             <CutShotSearch selection={selection} media={media} duration={endMs - startMs} />
             <CutSourceFields value={selection} />
             {proposal && "error" in proposal && (

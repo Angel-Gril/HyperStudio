@@ -12,7 +12,7 @@ import {
   updateClip,
 } from "@/components/timeline-editor/model";
 import type { EditorClip, EditorTimeline, EditError } from "@/components/timeline-editor/types";
-import { canAddClips, cutClipHost, visualCuts } from "./cut-timeline";
+import { canAddClips, cutClipHost, isSourceMix, visualCuts } from "./cut-timeline";
 
 /** 配画时采用的本片画面和解说区间。 */
 export interface PictureDecision {
@@ -132,12 +132,14 @@ export function voiceWindows(timeline: EditorTimeline, voice: EditorClip) {
     .sort((a, b) => a.line.startMs - b.line.startMs);
 }
 
-/** 先筛出画面发生变化的边界，只保留可听配音区间内部的切点。 */
+/** 多句或混音仍能回看全段，只有确定了句段范围才允许换算。 */
 export function pictureCues(timeline: EditorTimeline) {
   const shots = visualCuts(timeline);
   const byEnd = new Map(mainTrack(timeline).clips.map((clip) => [clipEnd(clip), clip]));
   return voiceClips(timeline).flatMap((line) => {
     const endMs = clipEnd(line);
+    const windows = voiceWindows(timeline, line);
+    const needsWindow = windows.length > 1 || isSourceMix(line);
     return shots
       .filter((shot) => shot.startMs > line.startMs && shot.startMs < endMs)
       .map((shot) => {
@@ -152,13 +154,21 @@ export function pictureCues(timeline: EditorTimeline) {
               item &&
               item.voiceStartMs >= line.startMs &&
               item.voiceEndMs <= endMs &&
+              (!needsWindow || item.voiceStartMs > line.startMs || item.voiceEndMs < endMs) &&
               item.voiceStartMs < cutMs &&
               cutMs < item.voiceEndMs,
           ) || null;
-        const cue = decision
-          ? { startMs: decision.voiceStartMs, cutMs, endMs: decision.voiceEndMs }
-          : { startMs: line.startMs, cutMs, endMs };
-        return { shot, line, cue, decision };
+        const covering = decision
+          ? []
+          : windows.filter(({ line }) => line.startMs < cutMs && cutMs < clipEnd(line));
+        const anchor = covering.length === 1 ? covering[0].line : line;
+        const cue = {
+          startMs: decision?.voiceStartMs ?? anchor.startMs,
+          cutMs,
+          endMs: decision?.voiceEndMs ?? clipEnd(anchor),
+        };
+        const canMap = !!decision || covering.length === 1 || !needsWindow;
+        return { shot, line, cue, decision, canMap };
       });
   });
 }

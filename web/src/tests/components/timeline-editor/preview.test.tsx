@@ -41,6 +41,12 @@ describe("时码", () => {
   test("毫秒写成 分:秒.帧（30fps）", () => {
     expect(timecode(0)).toBe("00:00.00");
     expect(timecode(61_500)).toBe("01:01.15");
+    expect(timecode(52_800)).toBe("00:52.24");
+    expect(timecode(49_433)).toBe("00:49.13");
+    expect(timecode(49_432)).toBe("00:49.12");
+    expect(timecode(59_999)).toBe("00:59.29");
+    expect(timecode(60_000)).toBe("01:00.00");
+    expect(timecode(-10)).toBe("00:00.00");
   });
 });
 

@@ -50,6 +50,10 @@ export const clipLength = (clip: EditorClip): number => clip.outMs - clip.inMs;
 /** 一段的结束点（毫秒） */
 export const clipEnd = (clip: EditorClip): number => clip.startMs + clipLength(clip);
 
+/** 同一源片的入点和时长分别取整后，相邻两段的边界可能相差 1 毫秒。 */
+export const sourceTimesJoin = (before: EditorClip, after: EditorClip): boolean =>
+  Math.abs(before.outMs - after.inMs) <= 1;
+
 /** 图片和文字没有素材内的位置，只有时长 */
 export const isFlat = (clip: EditorClip): boolean => clip.type === "image" || clip.type === "text";
 

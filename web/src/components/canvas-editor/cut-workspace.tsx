@@ -1,12 +1,18 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNodeConnections, useNodesData, useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
-import { Columns2 } from "lucide-react";
+import { Clapperboard, Columns2 } from "lucide-react";
 import { getAsset } from "@/api/asset";
 import { Button } from "@/components/ui/button";
 import { CutComparison } from "./cut-comparison";
+import { CutCaptionReview } from "./cut-caption-review";
+import { inspectCaptionSync } from "@/utils/canvas/cut-caption-sync";
+import { readPictureDecision } from "@/utils/canvas/cut-picture";
+import { readOrderDecision } from "@/utils/canvas/cut-order";
+import { seconds } from "./cut-reference-media";
 import {
   TimelineEditor,
+  InspectorSection,
   emptyHistory,
   pushHistory,
   undoHistory,
@@ -18,7 +24,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { canvasTab, type CanvasMedia } from "@/pages/drama/workspace/final/host";
 import { canonicalStructuredValue } from "@/utils/canvas/collaboration-graph";
 import { cutClip, cutMediaForCanvas, cutRatio } from "@/utils/canvas/cut-timeline";
+import { buildCutProfile } from "@/utils/canvas/cut-profile";
 import type { CanvasNode } from "@/types";
+import { CutProfileSummary } from "./cut-profile-summary";
+import { useCutPreview } from "./use-cut-preview";
 
 /** 只有打开工作台时才订阅相连的素材。时间线存回节点，随画布的乐观锁和本地草稿一起保存。 */
 export default function CutWorkspace({
@@ -37,8 +46,15 @@ export default function CutWorkspace({
 }) {
   const links = useNodeConnections({ id, handleType: "target" });
   const sources = useNodesData<CanvasNode>(links.map((edge) => edge.source));
+  const sourceOf = useCallback(
+    (nodeId: string) => sources.find((item) => item.id === nodeId)?.data,
+    [sources],
+  );
   const { updateNodeData } = useReactFlow<CanvasNode>();
   const [history, setHistory] = useState(emptyHistory<EditorTimeline>);
+  const [focus, setFocus] = useState<{ clipId: string; atMs: number; nonce: number }>();
+  const issues = useMemo(() => inspectCaptionSync(timeline), [timeline]);
+  const profile = useMemo(() => buildCutProfile(timeline), [timeline]);
   const [comparison, setComparison] = useState<{ preview: EditorTimeline | null } | null>(null);
   const comparing = comparison !== null;
   useLayoutEffect(() => {
@@ -57,6 +73,7 @@ export default function CutWorkspace({
     ) {
       setHistory(emptyHistory);
       setComparison(null);
+      setFocus(undefined);
     }
   }, [timeline]);
   useLayoutEffect(() => {
@@ -133,12 +150,46 @@ export default function CutWorkspace({
           </Select>
         </div>
       ),
+      inspectorExtra: (clip) => {
+        const decision = readPictureDecision(clip);
+        const order = readOrderDecision(clip);
+        if (!decision && !order) return null;
+        return (
+          <>
+            {order && (
+              <InspectorSection title="衔接取舍" icon={<Columns2 />}>
+                <p className="break-words tabular-nums">试排时的原镜号 · {order.sequence}</p>
+                {order.reason && <p className="break-words">{order.reason}</p>}
+                {order.condition && (
+                  <p className="text-muted-foreground break-words">适用条件 · {order.condition}</p>
+                )}
+              </InspectorSection>
+            )}
+            {decision && (
+              <InspectorSection title={order ? "原剪配画依据" : "配画依据"} icon={<Clapperboard />}>
+                <p className="text-muted-foreground">
+                  选镜时的原声 {seconds(decision.voiceStartMs)} → {seconds(decision.voiceEndMs)}
+                </p>
+                {decision.reason && <p className="break-words">{decision.reason}</p>}
+                {decision.condition && (
+                  <p className="text-muted-foreground break-words">
+                    适用条件 · {decision.condition}
+                  </p>
+                )}
+                {decision.reference && (
+                  <p className="text-muted-foreground break-words">{decision.reference}</p>
+                )}
+              </InspectorSection>
+            )}
+          </>
+        );
+      },
       resolve: (clip) => {
         const host = clip.host as { followNodeId?: string } | null;
-        const source = host?.followNodeId
-          ? sources.find((item) => item.id === host.followNodeId)
-          : undefined;
-        return cutMediaForCanvas(clip, source?.data);
+        return cutMediaForCanvas(
+          clip,
+          host?.followNodeId ? sourceOf(host.followNodeId) : undefined,
+        );
       },
       tabs: [{ ...tab, label: "已连接素材", emptyText: "将画布上的视频、图片或音频连到剪辑节点" }],
       createClip: async (payload) => {
@@ -154,7 +205,9 @@ export default function CutWorkspace({
         }
       },
     };
-  }, [sources, media, timeline, change, ratio]);
+  }, [sourceOf, media, timeline, change, ratio]);
+  const shown = comparison?.preview ?? timeline;
+  const preview = useCutPreview(shown, sourceOf, host.resolve, active && !readOnly);
   const moveHistory = (redo: boolean) => {
     if (!editable.current) return;
     const next = (redo ? redoHistory : undoHistory)(history, timeline);
@@ -166,9 +219,27 @@ export default function CutWorkspace({
   };
   return (
     <>
-      <div className="min-h-0 flex-1">
+      {!comparing && (
+        <>
+          <CutProfileSummary profile={profile} />
+          <CutCaptionReview
+            issues={issues}
+            onLocate={(issue) =>
+              setFocus((prior) => ({
+                clipId: issue.clipId,
+                atMs: issue.startMs,
+                nonce: (prior?.nonce ?? 0) + 1,
+              }))
+            }
+          />
+        </>
+      )}
+      <div className="min-h-0 flex-1" onErrorCapture={preview.handleError}>
         <TimelineEditor
-          timeline={comparison?.preview ?? timeline}
+          focus={focus}
+          timeline={shown}
+          previewControl={preview.control}
+          resolvePreview={preview.resolve}
           readOnly={readOnly || comparing}
           comparisonPanel={
             comparison

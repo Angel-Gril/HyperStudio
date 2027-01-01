@@ -4,9 +4,11 @@ import { clipEnd, clipLength, gainAt, timelineEnd } from "./model";
 import { applyGain, resumeAudio } from "./audio-gain";
 import {
   activeKey,
+  canPlayThrough,
   kindOf,
   mainIndexAt,
   mainItems,
+  nextBufferedVideo,
   playbackOf,
   soundOf,
   windowMedia,
@@ -54,6 +56,14 @@ export interface PlayerApi {
 /** 元素是不是 img */
 const isImage = (el: Element): el is HTMLImageElement => el.tagName === "IMG";
 
+/** 当前帧和下一帧可用时才跟播。素材自然播完后，让时间线走完剩余的片尾。 */
+const waitingForPicture = (video: HTMLVideoElement | null) =>
+  video && !video.ended && (video.seeking || video.readyState < 3 || video.paused);
+
+/** 从主画面素材内的位置换算时间线时码。 */
+const pictureTime = (item: MainItem, video: HTMLVideoElement) =>
+  item.clip.startMs + (video.currentTime * 1000 - item.clip.inMs);
+
 /** 一个挂载元素的键：变了就要重新渲染（叠加位置会影响样式） */
 const mountKey = (m: MountedMedia): string =>
   `${m.id}|${m.kind}|${m.url}|${m.clip.overlay?.x},${m.clip.overlay?.y},${m.clip.overlay?.scale}`;
@@ -92,46 +102,54 @@ export function usePlayer(
   const videos = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
   const mainImage = useRef<HTMLImageElement | null>(null);
   const elements = useRef(new Map<string, HTMLMediaElement | HTMLImageElement>());
-  /** 每个槽位预备好的是哪一段（段 ID） */
-  const preparedFor = useRef<[string | null, string | null]>([null, null]);
+  /** 只复用当前播放列表的预载项目。A/B 换画或入点变化时，段 ID 可能仍然相同。 */
+  const preparedFor = useRef<MainItem | undefined>(undefined);
+  const activePlay = useRef<Promise<void> | undefined>(undefined);
   const listeners = useRef(new Set<(ms: number) => void>());
+
+  const currentVideo = useCallback(() => {
+    const item = itemsRef.current[indexRef.current];
+    return item && kindOf(item) === "video" ? videos.current[activeRef.current] : null;
+  }, []);
 
   const notify = useCallback(() => {
     const t = timeRef.current;
     listeners.current.forEach((listener) => listener(t));
   }, []);
 
-  /** 主轨一段的素材地址（只有视频有） */
-  const videoUrl = (item: MainItem | undefined) =>
-    item && kindOf(item) === "video" ? item.media.url : null;
-
   /** 把主轨某段装进槽位并定位到段内 offset；同一个地址不重复装，元数据没到就等它到了再定位 */
-  const prepare = useCallback((slot: Slot, item: MainItem | undefined, offset: number) => {
+  const prepare = useCallback((slot: Slot, item: MainItem, offset: number) => {
     const video = videos.current[slot];
-    if (!video) return;
-    const url = videoUrl(item);
-    if (!item || !url) {
-      preparedFor.current[slot] = null;
-      return;
-    }
-    preparedFor.current[slot] = item.clip.id;
+    const url = item.media.url;
+    if (!video || !url) return;
     const at = (item.clip.inMs + offset) / 1000;
+    video.onloadedmetadata = null;
     if (video.dataset.src !== url) {
       video.dataset.src = url;
       video.src = url;
       video.load();
     }
     if (video.readyState >= 1) video.currentTime = at;
-    else video.addEventListener("loadedmetadata", () => (video.currentTime = at), { once: true });
+    else
+      video.onloadedmetadata = () => {
+        video.onloadedmetadata = null;
+        video.currentTime = at;
+      };
   }, []);
 
-  const playVideo = useCallback((slot: Slot) => {
-    void videos.current[slot]?.play().catch(() => {
-      // 浏览器拦了自动播放或视频读不出来：回到暂停，用户可以再点
-      playingRef.current = false;
-      setPlaying(false);
+  const pauseAttached = useCallback(() => {
+    elements.current.forEach((el) => {
+      if (!isImage(el) && !el.paused) el.pause();
     });
   }, []);
+
+  const pause = useCallback(() => {
+    activePlay.current = undefined;
+    playingRef.current = false;
+    setPlaying(false);
+    videos.current.forEach((video) => video?.pause());
+    pauseAttached();
+  }, [pauseAttached]);
 
   /** 主轨当前段的音量、静音和画面淡变直接落到元素上 */
   const applyMain = useCallback((item: MainItem | undefined, t: number) => {
@@ -151,28 +169,38 @@ export function usePlayer(
     (i: number, offset: number, autoplay: boolean) => {
       const list = itemsRef.current;
       const item = list[i];
+      activePlay.current = undefined;
       indexRef.current = i;
       setMainIndex(i);
       if (!item) {
+        preparedFor.current = undefined;
         videos.current.forEach((video) => video?.pause());
         return;
       }
       let slot = activeRef.current;
       if (kindOf(item) === "video") {
         const other = (1 - slot) as Slot;
-        if (preparedFor.current[other] === item.clip.id && offset === 0) slot = other;
+        if (preparedFor.current === item && offset === 0) slot = other;
         else prepare(slot, item, offset);
         activeRef.current = slot;
         setActiveSlot(slot);
       }
       const other = (1 - slot) as Slot;
       videos.current[other]?.pause();
-      const next = list[i + 1];
-      if (next && kindOf(next) === "video") prepare(other, next, 0);
-      if (kindOf(item) === "video" && autoplay) playVideo(slot);
-      else videos.current[slot]?.pause();
+      const next = nextBufferedVideo(list, i);
+      if (next && next !== preparedFor.current) prepare(other, next, 0);
+      preparedFor.current = next;
+      const video = videos.current[slot];
+      if (video && kindOf(item) === "video" && autoplay) {
+        const request = video.play();
+        activePlay.current = request;
+        void request.catch(() => {
+          // A/B 换版或跳转会打断旧请求。只让当前请求的失败暂停整条时间线。
+          if (activePlay.current === request) pause();
+        });
+      } else video?.pause();
     },
-    [playVideo, prepare],
+    [pause, prepare],
   );
 
   /** 重新算窗口内要挂载的媒体；集合变了才更新状态，每次都刷新片段数据（音量、淡变会变） */
@@ -186,41 +214,42 @@ export function usePlayer(
   }, []);
 
   /** 把附属轨的媒体对齐到时间 t：到点播放、不在范围内暂停并预定位，音量、静音、画面显隐和淡变 */
-  const syncAttached = useCallback((t: number, isPlaying: boolean) => {
-    for (const [id, media] of mountedRef.current) {
-      const el = elements.current.get(id);
-      if (!el) continue;
-      const pb = playbackOf(media, t);
-      if (isImage(el)) {
-        el.style.visibility = pb.visible ? "visible" : "hidden";
-        el.style.opacity = String(pb.opacity);
-        continue;
+  const syncAttached = useCallback(
+    (t: number, isPlaying: boolean, reposition = false) => {
+      const advancing = isPlaying && !waitingForPicture(currentVideo());
+      for (const [id, media] of mountedRef.current) {
+        const el = elements.current.get(id);
+        if (!el) continue;
+        const pb = playbackOf(media, t);
+        if (isImage(el)) {
+          el.style.visibility = pb.visible ? "visible" : "hidden";
+          el.style.opacity = String(pb.opacity);
+          continue;
+        }
+        if (media.kind === "video") {
+          el.style.visibility = pb.visible ? "visible" : "hidden";
+          el.style.opacity = String(pb.opacity);
+        }
+        const follow = pb.active && advancing;
+        const drift = Math.abs(el.currentTime * 1000 - pb.sourceMs);
+        const tolerance = follow && !el.paused && !reposition ? DRIFT_MS : 80;
+        // 用户跳转可覆盖旧请求。跟播时等本次定位完成，避免每帧打断解码。
+        if (drift > tolerance && (reposition || !el.seeking)) el.currentTime = pb.sourceMs / 1000;
+        el.muted = pb.muted;
+        applyGain(el, pb.gain);
+        if (follow && el.paused) void el.play().catch(() => undefined);
+        if (!follow && !el.paused) el.pause();
       }
-      if (media.kind === "video") {
-        el.style.visibility = pb.visible ? "visible" : "hidden";
-        el.style.opacity = String(pb.opacity);
-      }
-      const drift = Math.abs(el.currentTime * 1000 - pb.sourceMs);
-      if (pb.active && isPlaying) {
-        if (el.paused) {
-          if (drift > 80) el.currentTime = pb.sourceMs / 1000;
-          void el.play().catch(() => undefined);
-        } else if (drift > DRIFT_MS) el.currentTime = pb.sourceMs / 1000;
-      } else {
-        if (!el.paused) el.pause();
-        if (drift > 80) el.currentTime = pb.sourceMs / 1000;
-      }
-      el.muted = pb.muted;
-      applyGain(el, pb.gain);
-    }
-  }, []);
+    },
+    [currentVideo],
+  );
 
   /** 时间走到 t 之后统一刷新：附属媒体、预览签名、订阅者 */
   const settle = useCallback(
-    (t: number, isPlaying: boolean) => {
+    (t: number, isPlaying: boolean, reposition = false) => {
       timeRef.current = t;
       refreshMounted(t);
-      syncAttached(t, isPlaying);
+      syncAttached(t, isPlaying, reposition);
       applyMain(itemsRef.current[indexRef.current], t);
       const key = `${indexRef.current}|${activeKey(timelineRef.current, t)}`;
       if (key !== keyRef.current) {
@@ -242,17 +271,10 @@ export function usePlayer(
         item ? Math.min(Math.max(0, clamped - item.clip.startMs), clipLength(item.clip)) : 0,
         autoplay,
       );
-      settle(clamped, autoplay);
+      settle(clamped, autoplay, true);
     },
     [settle, show],
   );
-
-  const pause = useCallback(() => {
-    playingRef.current = false;
-    setPlaying(false);
-    videos.current.forEach((video) => video?.pause());
-    elements.current.forEach((el) => !isImage(el) && el.pause());
-  }, []);
 
   const toggle = useCallback(() => {
     if (playingRef.current) return pause();
@@ -281,6 +303,31 @@ export function usePlayer(
     seekTo(timeRef.current, playingRef.current);
   }, [timeline, resolve, items, total, pause, seekTo, settle]);
 
+  // 两次渲染之间也可能发生缓冲。只跟随当前槽位，预载槽的事件不能打断旁白。
+  useEffect(() => {
+    if (!playing) return;
+    const slots = videos.current.slice();
+    const onBuffer = (event: Event) => {
+      const video = currentVideo();
+      if (!playingRef.current || !video || event.target !== video) return;
+      if (waitingForPicture(video)) pauseAttached();
+      else if (!video.ended) {
+        const item = itemsRef.current[indexRef.current];
+        syncAttached(pictureTime(item, video), true);
+      }
+    };
+    for (const video of slots) {
+      video?.addEventListener("waiting", onBuffer);
+      video?.addEventListener("playing", onBuffer);
+    }
+    return () => {
+      for (const video of slots) {
+        video?.removeEventListener("waiting", onBuffer);
+        video?.removeEventListener("playing", onBuffer);
+      }
+    };
+  }, [playing, currentVideo, pauseAttached, syncAttached]);
+
   // 播放时每帧推进时钟：主轨到段尾切下一段，附属轨跟着时钟走，到结尾停下
   useEffect(() => {
     if (!playing) return;
@@ -291,18 +338,21 @@ export function usePlayer(
       seekTo(totalRef.current, false);
     };
     const loop = (now: number) => {
+      if (!playingRef.current) return;
       const dt = now - last;
       last = now;
       const list = itemsRef.current;
       const i = indexRef.current;
       const item = list[i];
-      const video = videos.current[activeRef.current];
+      const video = currentVideo();
+      if (video?.error) return pause();
+      if (waitingForPicture(video)) {
+        pauseAttached();
+        frame = requestAnimationFrame(loop);
+        return;
+      }
       const end = item ? clipEnd(item.clip) : 0;
-      const following =
-        item && kindOf(item) === "video" && video && !video.paused && video.readyState >= 2;
-      let t = following
-        ? item.clip.startMs + (video.currentTime * 1000 - item.clip.inMs)
-        : timeRef.current + dt;
+      let t = item && video && !video.ended ? pictureTime(item, video) : timeRef.current + dt;
       if (item && t >= end - EDGE_MS) {
         const next = list[i + 1];
         if (!next) {
@@ -313,17 +363,9 @@ export function usePlayer(
           setMainIndex(-1);
           videos.current.forEach((v) => v?.pause());
         } else {
-          const contiguous =
-            kindOf(item) === "video" &&
-            kindOf(next) === "video" &&
-            next.media.url === item.media.url &&
-            next.clip.inMs === item.clip.outMs;
-          if (contiguous) {
+          if (canPlayThrough(item, next)) {
             indexRef.current = i + 1;
             setMainIndex(i + 1);
-            const other = (1 - activeRef.current) as Slot;
-            const after = list[i + 2];
-            if (after && kindOf(after) === "video") prepare(other, after, 0);
           } else show(i + 1, 0, true);
           t = next.clip.startMs;
         }
@@ -334,13 +376,14 @@ export function usePlayer(
     };
     frame = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(frame);
-  }, [playing, pause, prepare, seekTo, settle, show]);
+  }, [playing, currentVideo, pause, pauseAttached, seekTo, settle, show]);
 
   // 离开页面时停止，避免后台继续出声
   useEffect(() => {
     const held = videos.current;
     const attached = elements.current;
     return () => {
+      activePlay.current = undefined;
       held.forEach((video) => video?.pause());
       attached.forEach((el) => !isImage(el) && el.pause());
     };

@@ -157,6 +157,7 @@ func NewApp(cfg *config.Config) (*App, error) {
 	assetSvc.SetAvatarLocator(userRepo) // /files/avatars/... 从用户表反查头像所在的存储
 	assetVariantSvc := service.NewAssetVariantService(repository.NewAssetVariantRepository(db), assetRepo, storeRegistry, videoframe.New(videoframe.Options{MaxConcurrent: 2}))
 	assetVariantSvc.SetProcessor(processorSvc)
+	assetVariantSvc.SetPreviewEncoder(videoframe.New(videoframe.Options{MaxConcurrent: 2, Timeout: 9 * time.Minute, Protocols: "file"}))
 	assetVariantSvc.SetAssetScheduler(assetSvc)
 
 	// 登录页展示：条目引用素材表里的视频 / 封面，地址复用素材服务的稳定地址（/files/<key>），设置走 system_settings 键值表；

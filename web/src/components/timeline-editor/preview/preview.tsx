@@ -1,5 +1,5 @@
 import { Film, Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ const isBlank = (timeline: EditorTimeline): boolean =>
  * 时间线完全为空时显示空状态（图标 + 标题 + 宿主给的入口）。
  */
 export function Preview({
+  control,
   timeline,
   player,
   ratio,
@@ -27,6 +28,8 @@ export function Preview({
   emptyAction,
   onToggleMainMute,
 }: {
+  /** 宿主提供的预览选项。 */
+  control?: ReactNode;
   timeline: EditorTimeline;
   player: PlayerApi;
   /** CSS aspect-ratio，如 9/16 */
@@ -84,7 +87,7 @@ export function Preview({
 
       {!empty && (
         <div className="flex items-center gap-3 px-4 pb-3">
-          <span className="flex-1" />
+          <span className="@container flex min-w-0 flex-1">{control}</span>
           <button
             type="button"
             aria-label={player.playing ? "暂停" : "播放"}

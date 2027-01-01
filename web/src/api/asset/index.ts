@@ -11,6 +11,7 @@ import type {
   BackendAssetReferenceListDto,
   BackendAudioAvailabilityDto,
   DeleteAssetOptions,
+  EditPreviewDto,
   UploadIntent,
   UploadOptions,
 } from "./type";
@@ -153,6 +154,21 @@ export const uploadAsset = async (file: File, options: UploadOptions = {}): Prom
  */
 export const getAsset = async (id: string | number): Promise<AssetDto> =>
   mapAsset(await service.get<BackendAssetDto>(`/assets/${id}`, undefined, { silent: true }));
+
+/**
+ * 首次点击请求生成轻量预览，后续轮询只查询状态。切回原画可中止等待。
+ * @param id 视频素材编号
+ * @param prepare 是否允许创建任务
+ * @param signal 当前剪辑会话的取消信号
+ * @returns 转码状态及就绪地址
+ */
+export function requestEditPreview(id: string, prepare: boolean, signal: AbortSignal) {
+  const url = `/assets/${id}/edit-preview`;
+  const config = { signal, silent: true };
+  return prepare
+    ? service.post<EditPreviewDto>(url, undefined, config)
+    : service.get<EditPreviewDto>(url, undefined, config);
+}
 
 /**
  * 把后端资产引用查询响应映射成前端的快照结构。

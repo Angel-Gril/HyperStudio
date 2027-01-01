@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   ArrowDown,
@@ -25,6 +25,7 @@ import type { AssetDto } from "@/api/asset/type";
 import { searchAssetShots, type AssetShot } from "@/api/studio";
 import { cn } from "@/lib/utils";
 import { useProject } from "./use-project";
+import { ReeditReview } from "./reedit-review";
 import { GenerateShot } from "./generate";
 import { BatchGenerateShots } from "./batch-generate";
 import {
@@ -123,7 +124,10 @@ export default function EditingStudio() {
     template,
     duplicate,
     retry,
+    importReeditManifest,
+    updateCaptionChecks,
   } = useProject();
+  const manifestInput = useRef<HTMLInputElement>(null);
   const [picker, setPicker] = useState<"reference" | "synthesize" | "assets" | "replace" | null>(
     null,
   );
@@ -144,7 +148,10 @@ export default function EditingStudio() {
   const asset = visuals.find((a) => a.id === String(shot?.asset_id));
   const duration = totalOf(shots);
   const missing = shots.filter((s) => !visuals.some((a) => a.id === String(s.asset_id))).length;
-  const changePlan = (patch: Partial<Project["plan"]>) => update({ plan: { ...plan, ...patch } });
+  const changePlan = (patch: Partial<Project["plan"]>) =>
+    update({
+      plan: { ...plan, ...patch },
+    });
   const changeShot = (patch: Partial<Shot>) =>
     changePlan({ shots: shots.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
   const swap = (at: number) => {
@@ -207,7 +214,7 @@ export default function EditingStudio() {
   const planValid = p.mode === "reference" ? !!p.reference || !!p.notes.trim() : !!p.topic.trim();
   const rough = () => {
     try {
-      changePlan(roughCut(visuals, p.scenes));
+      update({ plan: roughCut(visuals, p.scenes) });
       setSelected(0);
       setError("");
     } catch (e) {
@@ -285,11 +292,35 @@ export default function EditingStudio() {
           <Copy />
           另存副本
         </Button>
+        <Button variant="outline" disabled={locked} onClick={() => manifestInput.current?.click()}>
+          <FolderOpen />
+          导入重剪方案
+        </Button>
+        <input
+          ref={manifestInput}
+          className="sr-only"
+          type="file"
+          accept=".json,application/json"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void importReeditManifest(file);
+          }}
+        />
         <Button disabled={locked} onClick={save}>
           <Save />
           保存草稿
         </Button>
       </header>
+      {p.reeditManifest && (
+        <ReeditReview
+          key={draft?.id}
+          manifest={p.reeditManifest}
+          assets={p.assets}
+          locked={locked}
+          onChange={updateCaptionChecks}
+        />
+      )}
       {error && (
         <div
           role="alert"
@@ -339,8 +370,12 @@ export default function EditingStudio() {
         )}
       </div>
       <fieldset
-        disabled={locked}
-        className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(15rem,0.9fr)_minmax(18rem,1.15fr)] xl:grid-cols-[minmax(16rem,0.9fr)_minmax(20rem,1.15fr)_minmax(18rem,1fr)]"
+        disabled={locked || !!p.reeditManifest}
+        className={
+          p.reeditManifest
+            ? "hidden"
+            : "grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(15rem,0.9fr)_minmax(18rem,1.15fr)] xl:grid-cols-[minmax(16rem,0.9fr)_minmax(20rem,1.15fr)_minmax(18rem,1fr)]"
+        }
       >
         <section className={box}>
           <h2 className="flex items-center gap-2 font-semibold">
@@ -992,12 +1027,15 @@ export default function EditingStudio() {
           </h2>
           <Button
             variant="outline"
-            disabled={locked || !!missing || !shots.length}
+            disabled={locked || !!missing || (!shots.length && !p.reeditManifest)}
             onClick={() => render(false)}
           >
             创建多轨画布
           </Button>
-          <Button disabled={locked || !!missing || !shots.length} onClick={() => render(true)}>
+          <Button
+            disabled={locked || !!missing || (!shots.length && !p.reeditManifest)}
+            onClick={() => render(true)}
+          >
             保存画布并导出 MP4
           </Button>
         </div>

@@ -105,30 +105,32 @@ func (e *Extractor) composeClipsSpec(ctx context.Context, clips []ComposeClip, r
 	return err
 }
 
-// composeBase 把各段逐个转码成统一规格再拼接到 destination，返回统一后的画面尺寸和成片总秒数；
-// dir 放中间文件，由调用方清理。
-func (e *Extractor) composeBase(ctx context.Context, dir string, clips []ComposeClip, ratio string, spec ComposeSpec, destination, audioCodec string) (composeTarget, float64, error) {
+// composeBase 统一规格并拼接到底片，返回画面尺寸和每镜实际结束时码（累计毫秒）。
+// 使用与截取相同的探测结果，兼容省略出点和超出片尾后被收回的区间。
+func (e *Extractor) composeBase(ctx context.Context, dir string, clips []ComposeClip, ratio string, spec ComposeSpec, destination, audioCodec string) (composeTarget, []int64, error) {
 	infos, err := e.composeProbeAll(ctx, clips)
 	if err != nil {
-		return composeTarget{}, 0, err
+		return composeTarget{}, nil, err
 	}
 	spec = spec.withDefaults()
 	target := composeTargetOf(clips, infos, ratio, spec.ShortSide)
 	var playlist strings.Builder
 	var total float64
+	endsMS := make([]int64, len(clips))
 	for i, clip := range clips {
 		name := fmt.Sprintf("part-%06d.mov", i)
 		if err := e.composeTranscode(ctx, clip, infos[i], target, spec, filepath.Join(dir, name)); err != nil {
-			return composeTarget{}, 0, err
+			return composeTarget{}, nil, err
 		}
 		length, _ := clipLength(clip, infos[i]) // 探测阶段已校验过
 		total += length
+		endsMS[i] = int64(total*1000 + 0.5)
 		// 以剪辑点作下一镜的时间原点，避免每一镜向视频帧取整造成后续声画漂移。
 		fmt.Fprintf(&playlist, "file '%s'\nduration %.6f\n", name, length)
 	}
 	listPath := filepath.Join(dir, "concat.txt")
 	if err := os.WriteFile(listPath, []byte(playlist.String()), 0600); err != nil {
-		return composeTarget{}, 0, fmt.Errorf("写入合成清单失败：%w", err)
+		return composeTarget{}, nil, fmt.Errorf("写入合成清单失败：%w", err)
 	}
 	args := []string{"-nostdin", "-v", "error", "-f", "concat", "-safe", "1", "-i", listPath,
 		"-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", audioCodec, "-af", "asetpts=N/SR/TB"}
@@ -137,7 +139,7 @@ func (e *Extractor) composeBase(ctx context.Context, dir string, clips []Compose
 	}
 	args = append(args, "-movflags", "+faststart", "-y", destination)
 	_, err = e.run(ctx, e.ffmpeg, args...)
-	return target, total, err
+	return target, endsMS, err
 }
 
 // composeProbeAll 读每段的尺寸、时长和音轨，并校验入出点；图片只需要尺寸。

@@ -16,7 +16,12 @@ func TestSystem_VersionHeaderMatchesConst(t *testing.T) {
 }
 
 func TestSystem_CutComparison(t *testing.T) {
-	for _, term := range []string{"剪法对照", "句后留白", "适用条件", "保留原剪", "应用 B", "原声上轨", "配音配画", "等长换画", "仅作参考", "素材缺口", "检测切点", "镜长中位数", "过黑", "字幕定位", "剪法库", "本批剪法", "playbook_revision", "reference_only"} {
+	for _, term := range []string{
+		"剪法对照", "句后留白", "适用条件", "保留原剪", "应用 B", "原声上轨", "配音配画", "等长换画",
+		"仅作参考", "素材缺口", "检测切点", "镜长中位数", "过黑", "字幕定位", "剪法库", "本批剪法",
+		"playbook_revision", "reference_only", "镜头衔接", "减少规律重帧并导出", "sourceFrameRate",
+		"可变帧率", "fadeInMs", "fadeOutMs", "流畅预览", "原素材导出",
+	} {
 		if !strings.Contains(prompts.System("all"), term) {
 			t.Errorf("缺少剪辑对照说明 %q", term)
 		}

@@ -319,7 +319,8 @@ func TestComposeTimeline_SubtitleBurnedInOnlyWhileShown(t *testing.T) {
 	e := needFFmpeg(t)
 	needASS(t)
 	dir := t.TempDir()
-	video := silentVideo(t, dir, "black", "320x240", "4")
+	// 字幕不加粗，画面太小时细笔画会被抗锯齿冲淡，短边用 480 才能按亮度数出文字像素。
+	video := silentVideo(t, dir, "black", "640x480", "4")
 	// 工作目录含空格、单引号和滤镜图分隔符，在 Windows 上还包含盘符。
 	exportDir := filepath.Join(dir, "editor's work [v1], test")
 	if err := os.Mkdir(exportDir, 0700); err != nil {
@@ -395,6 +396,33 @@ func TestWrapCaption_BreaksCJKAndLatinWithinWidth(t *testing.T) {
 	}
 }
 
+// 第一镜为 25 帧，毫秒入出点只能写成 833。拼接时后续帧可能略早于整数毫秒，
+// 故字幕必须在最终输出帧上判断，首帧显示，尾帧排除。
+func TestComposeTimeline_SubtitlesFollowOutputFrames(t *testing.T) {
+	e := needFFmpeg(t)
+	needASS(t)
+	dir := t.TempDir()
+	video := silentVideo(t, dir, "black", "320x240", "5")
+	dst := filepath.Join(dir, "timed.mp4")
+	plan := videoframe.ComposePlan{
+		Main: []videoframe.ComposeClip{{Path: video, OutMS: 833}, {Path: video, OutMS: 3667}},
+		Texts: []videoframe.ComposeText{
+			{StartMS: 1000, LenMS: 500, Text: "TEST", Size: 150},
+			// 第 111 帧按 1/30 秒浮点换算时，截断到毫秒可能得到 3699。
+			{StartMS: 3700, LenMS: 500, Text: "TEST", Size: 150},
+		},
+	}
+	if err := e.ComposeTimeline(context.Background(), plan, "4:3", dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, sec := range []float64{0.9, 1, 1.4, 1.5, 3.6, 3.7, 4.2} {
+		lit := brightCount(t, e, dst, sec, 0.6, 1) > 15
+		if lit != (sec >= 1 && sec < 1.5 || sec >= 3.7 && sec < 4.2) {
+			t.Errorf("%.1f 秒字幕显示状态错误，实际为 %t", sec, lit)
+		}
+	}
+}
+
 func TestBuildASS_TimingPositionAndEscaping(t *testing.T) {
 	ass := videoframe.BuildASS([]videoframe.ComposeText{
 		{StartMS: 1000, LenMS: 2500, Text: "底部字幕", Style: "subtitle", Pos: "bottom", Size: 100},
@@ -404,6 +432,15 @@ func TestBuildASS_TimingPositionAndEscaping(t *testing.T) {
 	for _, want := range []string{"PlayResX: 720", "PlayResY: 1280", "0:00:01.00,0:00:03.50", `\an2`, `\an8`, `\an5`} {
 		if !strings.Contains(ass, want) {
 			t.Fatalf("ASS 缺少 %q:\n%s", want, ass)
+		}
+	}
+	for _, want := range []string{
+		"Style: Default,Noto Sans CJK SC,43,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1,1,2,57,57,0,1",
+		"\\bord1\\shad1",
+		"\\bord2\\shad1",
+	} {
+		if !strings.Contains(ass, want) {
+			t.Fatalf("ASS 样式缺少 %q:\n%s", want, ass)
 		}
 	}
 	// 用户文字里的花括号和反斜杠不能被当成 ASS 覆盖标签
@@ -432,7 +469,7 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
-// 旧版 ffmpeg（如 alpine 的 6.x）不认识 -/filter_complex：应自动退回带内联滤镜图的 -filter_complex，合成结果不变。
+// 旧版 ffmpeg 不认识 -/filter_complex 时应退回 -filter_complex_script，合成结果不变。
 func TestComposeTimeline_FallsBackToFilterComplexScript(t *testing.T) {
 	needFFmpeg(t)
 	wrapper, err := os.Executable()

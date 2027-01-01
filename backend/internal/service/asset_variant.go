@@ -37,14 +37,17 @@ var _ AssetVariantResolver = (*ImageProcessorService)(nil)
 // SetVariantResolver 设置缩略图和视频封面的厂商处理服务解析器。
 func (s *AssetService) SetVariantResolver(r AssetVariantResolver) { s.variants = r }
 
-// ResolveVariant 决定素材变体的响应。厂商服务优先，未命中时只读取已经预生成的派生对象。
+// ResolveVariant 决定素材变体的响应。图片优先走厂商服务，剪辑预览只读取已生成的派生对象。
 func (s *AssetService) ResolveVariant(ctx context.Context, key, variant string) (*FileTarget, error) {
-	if variant != imageproc.VariantThumb && variant != imageproc.VariantPoster {
+	if variant != imageproc.VariantThumb && variant != imageproc.VariantPoster && variant != model.AssetVariantPreview {
 		return nil, errcode.ErrAssetNotFound
 	}
 	a, h, err := s.lookupFile(ctx, key)
 	if err != nil {
 		return nil, err
+	}
+	if variant == model.AssetVariantPreview {
+		return s.resolveEditPreview(ctx, a, h)
 	}
 	if (variant == imageproc.VariantThumb && a.Kind != "image") || (variant == imageproc.VariantPoster && a.Kind != "video") {
 		return nil, errcode.ErrAssetNotFound
@@ -105,6 +108,8 @@ const (
 type AssetVariantScheduler interface {
 	// Schedule 为图片或视频素材创建变体记录并入队，调度失败不能影响源素材成功。
 	Schedule(ctx context.Context, asset *model.Asset) error
+	// PreviewStatus 查询预览的状态，仅在用户主动开启时才请求转码。
+	PreviewStatus(ctx context.Context, asset *model.Asset, prepare bool) (string, error)
 	// ReadyKey 返回已预生成完成的派生对象 key；未生成、生成中或失败都返回 false，调用方按回退处理。
 	ReadyKey(ctx context.Context, assetID uint64, variant string) (string, bool)
 	// AwaitKey 同 ReadyKey，但变体还在排队或生成时会等它完成（有上限）。
@@ -171,6 +176,7 @@ type AssetVariantService struct {
 	stores    AssetVariantStores
 	processor AssetVariantProcessor
 	frames    VariantFrameExtractor
+	preview   PreviewEncoder
 	enqueuer  repository.AssetVariantEnqueuer
 
 	awaitMax   time.Duration // AwaitKey 最多等多久
@@ -297,6 +303,9 @@ func (s *AssetVariantService) Handle(ctx context.Context, variantID uint64) erro
 	if err != nil {
 		return s.fail(ctx, v, failStorage, err)
 	}
+	if v.Variant == model.AssetVariantPreview {
+		return s.generateEditPreview(ctx, v, h, asset)
+	}
 	data, err := s.generate(ctx, h, asset, v.Variant)
 	if err != nil {
 		return s.fail(ctx, v, variantError(err), err)
@@ -315,7 +324,11 @@ func VariantKey(storageID uint64, sourceKey, variant string) string {
 
 func variantKey(storageID uint64, sourceKey, variant string) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s\x00%s", assetVariantVersion, storageID, sourceKey, variant)))
-	return "_variants/" + assetVariantVersion + "/" + hex.EncodeToString(sum[:]) + ".jpg"
+	key := "_variants/" + assetVariantVersion + "/" + hex.EncodeToString(sum[:])
+	if variant == model.AssetVariantPreview {
+		return key + ".mp4"
+	}
+	return key + ".jpg"
 }
 
 func variantOfKind(kind string) string {

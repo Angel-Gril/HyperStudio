@@ -128,7 +128,7 @@ func BuildASS(texts []ComposeText, width, height int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n", width, height)
 	b.WriteString("[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-	fmt.Fprintf(&b, "Style: Default,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,0,2,%d,%d,0,1\n\n", assFont, int(float64(width)*subtitlePct/100*assCellRatio), int(float64(width)*sideMarginPct/100), int(float64(width)*sideMarginPct/100))
+	fmt.Fprintf(&b, "Style: Default,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1,1,2,%d,%d,0,1\n\n", assFont, int(float64(width)*subtitlePct/100*assCellRatio), int(float64(width)*sideMarginPct/100), int(float64(width)*sideMarginPct/100))
 	b.WriteString("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	for _, t := range texts {
 		if line := dialogue(t, width, height); line != "" {
@@ -161,6 +161,10 @@ func dialogue(t ComposeText, width, height int) string {
 		an, marginV = 5, 0
 	}
 	side := int(float64(width) * sideMarginPct / 100)
-	tags := fmt.Sprintf(`\an%d\fs%d\bord%d\fsp%.1f`, an, int(em*assCellRatio), max(2, int(em/9)), em*spacing)
+	border, shadow := 1, 1
+	if t.Style == "title" {
+		border, shadow = 2, 1
+	}
+	tags := fmt.Sprintf(`\an%d\fs%d\bord%d\shad%d\fsp%.1f`, an, int(em*assCellRatio), border, shadow, em*spacing)
 	return fmt.Sprintf("Dialogue: 0,%s,%s,Default,,%d,%d,%d,,{%s}%s\n", assTime(t.StartMS), assTime(t.StartMS+t.LenMS), side, side, marginV, tags, assText(lines))
 }

@@ -1,3 +1,11 @@
+/** 预览地址只在视频处理完成后返回。 */
+export interface EditPreviewDto {
+  /** 当前用户为此视频请求的转码状态。 */
+  status: "missing" | "pending" | "running" | "ready" | "failed";
+  /** 与原片共用时码的轻量 MP4。 */
+  url?: string;
+}
+
 /** 删除素材的确认与错误提示选项。 */
 export interface DeleteAssetOptions {
   /** 资产引用快照对应的确认令牌；没有引用时可以是空串。 */

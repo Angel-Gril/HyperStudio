@@ -17,6 +17,7 @@ export function useCutSource(
   host: TimelineEditorHost,
   reset: () => void,
   referenceIds: ReadonlySet<string>,
+  preferred?: EditorClip,
 ) {
   const [selected, setSelected] = useState("");
   const [loaded, setLoaded] = useState<EditorClip | null>(null);
@@ -31,11 +32,17 @@ export function useCutSource(
     }
     for (const clip of mainTrack(timeline).clips) {
       const data = cutClipHost(clip);
-      if (data?.assetId && data.src && !data.followNodeId && !referenceIds.has(data.assetId))
+      if (
+        data?.assetId &&
+        data.src &&
+        !data.followNodeId &&
+        !referenceIds.has(data.assetId) &&
+        (!preferred || items.get(data.assetId)?.clip !== preferred)
+      )
         items.set(data.assetId, { label: data.label || "主轨素材", clip });
     }
     return items;
-  }, [media, timeline, referenceIds]);
+  }, [media, timeline, referenceIds, preferred]);
 
   async function choose(id: string, startMs = 0) {
     const stamp = ++request.current;

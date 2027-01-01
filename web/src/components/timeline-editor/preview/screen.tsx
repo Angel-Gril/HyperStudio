@@ -115,7 +115,7 @@ export function PreviewScreen({
               fontSize: `${TEXT_SIZE[text.style] * (text.size / 100)}cqw`,
             }}
             className={cn(
-              "absolute inset-x-[6%] text-center leading-snug whitespace-pre-wrap text-white [text-shadow:0_0_3px_#000,0_0_3px_#000,0_1px_2px_#000]",
+              "absolute inset-x-[6%] text-center leading-snug whitespace-pre-wrap text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.85)]",
               text.style === "title" ? "font-extrabold tracking-wider" : "font-semibold",
             )}
           >

@@ -3,8 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { emptyTimeline, normalize } from "@/components/timeline-editor/model";
 import {
   activeTexts,
+  canPlayThrough,
   mainIndexAt,
   mainItems,
+  nextBufferedVideo,
   playbackOf,
   soundOf,
   windowMedia,
@@ -42,6 +44,29 @@ const resolve = (c: EditorClip): ClipMedia => {
 };
 
 const track = (tl: EditorTimeline, id: string) => tl.tracks.find((t) => t.id === id)!;
+
+test("毫秒舍入不应把同一素材的连续帧误判成换镜", () => {
+  const timeline = sample();
+  const a = clip("a", { ref: "same", outMs: 2833 });
+  const b = clip("b", { ref: "same", inMs: 2834, outMs: 6000 });
+  track(timeline, "main").clips = [a, b, clip("other")];
+  const items = mainItems(timeline, resolve);
+  const [first, second, third] = items;
+  expect(canPlayThrough(first, second)).toBe(true);
+  expect(nextBufferedVideo(items, 0)).toBe(third);
+  expect(nextBufferedVideo(items, 2)).toBeUndefined();
+  b.inMs = 2832;
+  expect(canPlayThrough(first, second)).toBe(true);
+  b.inMs = 2835;
+  expect(canPlayThrough(first, second)).toBe(false);
+  expect(nextBufferedVideo(items, 0)).toBe(second);
+  b.inMs = 2833;
+  expect(canPlayThrough(first, second)).toBe(true);
+  expect(canPlayThrough(first, { ...second, media: third.media })).toBe(false);
+  expect(canPlayThrough(first, { ...second, clip: { ...b, type: "image" } })).toBe(false);
+  b.type = "image";
+  expect(nextBufferedVideo(items, 0)).toBeUndefined();
+});
 
 /** 主轨 a(4s) b(4s)；叠加轨 o1 在 1–3s；配音 v1 在 2–5s；字幕 s1 在 0–2s */
 function sample(): EditorTimeline {

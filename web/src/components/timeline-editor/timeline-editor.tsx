@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
 
-import { findClip, mainTrack, updateTrack } from "./model";
+import { clipEnd, findClip, mainTrack, updateTrack } from "./model";
 import { Inspector } from "./inspector";
 import { rebaseInspectorDraft } from "./inspector-draft";
 import { MediaPanel } from "./media-panel";
@@ -47,6 +47,8 @@ function parseRatio(ratio: string): [number, number] {
  * 时间线受控：宿主传 timeline，改动通过 onChange 交回去，撤销和保存都归宿主；顶栏、导出等也由宿主放在编辑器外面。
  */
 export function TimelineEditor({
+  previewControl,
+  resolvePreview,
   comparisonPanel,
   timeline,
   onChange,
@@ -70,7 +72,7 @@ export function TimelineEditor({
     : null;
   const activeIds = selectedIds.filter((id) => findClip(shown, id));
   const activeId = activeIds.length === 1 ? activeIds[0] : null;
-  const player = usePlayer(shown, host.resolve);
+  const player = usePlayer(shown, resolvePreview ?? host.resolve);
 
   // 异步放置素材时要用最新的时间线
   const timelineRef = useRef(timeline);
@@ -120,7 +122,10 @@ export function TimelineEditor({
     const found = findClip(timelineRef.current, focus.clipId);
     if (!found) return;
     player.handle.pause();
-    player.handle.seek(found.clip.startMs);
+    const at = focus.atMs ?? found.clip.startMs;
+    player.handle.seek(
+      at >= found.clip.startMs && at < clipEnd(found.clip) ? at : found.clip.startMs,
+    );
   }, [focus, player.handle]);
 
   /** 一次完整的修改交给宿主，临时预览作废 */
@@ -279,6 +284,7 @@ export function TimelineEditor({
 
   const preview = (
     <Preview
+      control={previewControl}
       timeline={shown}
       player={player}
       ratio={aspect}

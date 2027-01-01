@@ -69,6 +69,10 @@ test("导出保留裁剪和字幕，且只传素材编号", () => {
     },
   ];
   const payload = cutExportBody("cut", timeline);
+  expect(payload).not.toHaveProperty("reduce_repeats");
+  const optimized = cutExportBody("cut", timeline, true);
+  expect(optimized).toEqual({ ...payload, reduce_repeats: true });
+  expect(cutExportBody("cut", timeline)).toEqual(payload);
   expect(payload.tracks[0].clips[0]).toMatchObject({ start_ms: 1000, kind: "text", text: "片尾" });
   expect(payload.tracks[2].clips[0]).toMatchObject({
     kind: "asset",
