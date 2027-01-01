@@ -319,7 +319,8 @@ func TestComposeTimeline_SubtitleBurnedInOnlyWhileShown(t *testing.T) {
 	e := needFFmpeg(t)
 	needASS(t)
 	dir := t.TempDir()
-	video := silentVideo(t, dir, "black", "320x240", "4")
+	// 字幕不加粗，画面太小时细笔画会被抗锯齿冲淡，短边用 480 才能按亮度数出文字像素。
+	video := silentVideo(t, dir, "black", "640x480", "4")
 	// 工作目录含空格、单引号和滤镜图分隔符，在 Windows 上还包含盘符。
 	exportDir := filepath.Join(dir, "editor's work [v1], test")
 	if err := os.Mkdir(exportDir, 0700); err != nil {
