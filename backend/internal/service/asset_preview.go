@@ -106,7 +106,7 @@ func (s *AssetVariantService) generateEditPreview(ctx context.Context, v *model.
 		return s.fail(ctx, v, variantError(err), err)
 	}
 	// 2. 只有完整写入所属存储后才能供剪辑台使用。重试始终覆盖同一派生对象。
-	f, err := os.Open(dst)
+	f, err := os.Open(dst) //nolint:gosec // dst 由服务端临时目录 src 派生，不接收用户路径。
 	if err != nil {
 		return s.fail(ctx, v, failProcessing, err)
 	}
